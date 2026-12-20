@@ -149,12 +149,15 @@ def init_db():
 
 def is_rise_backup(path):
     """True when the file is a SQLite database with RISE's tables."""
+    conn = None
     try:
         conn = sqlite3.connect(path)
         names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        conn.close()
     except sqlite3.DatabaseError:
         return False
+    finally:
+        if conn is not None:
+            conn.close()  # Windows cannot delete a file that is still open
     return EXPECTED_TABLES.issubset(names)
 
 

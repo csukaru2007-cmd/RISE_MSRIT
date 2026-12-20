@@ -747,8 +747,10 @@ def restore():
             flash("That file is not a RISE backup. Nothing was changed.", "error")
             return redirect(url_for("rise.settings_page"))
         src = sqlite3.connect(path)
-        src.backup(db.get_db())
-        src.close()
+        try:
+            src.backup(db.get_db())
+        finally:
+            src.close()
         db.init_db()
     finally:
         os.unlink(path)
