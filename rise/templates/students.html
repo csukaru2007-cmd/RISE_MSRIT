@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block body %}
+<nav class="tabs" role="tablist" aria-label="View">
+  <a role="tab" href="{{ url_for('rise.students', sem=sem, tab='remedial') }}" aria-selected="{{ 'true' if tab != 'faculty' else 'false' }}">Remedial students</a>
+  <a role="tab" href="{{ url_for('rise.students', sem=sem, tab='faculty') }}" aria-selected="{{ 'true' if tab == 'faculty' else 'false' }}">Faculty preview</a>
+</nav>
+
+{% if sem is none %}
+<div class="empty">No students yet for this term. Upload the student marks file first. <a href="{{ url_for('rise.uploads') }}">Go to Uploads</a></div>
+{% elif tab == 'faculty' %}
+<section class="card">
+  <form class="filters" method="get">
+    <input type="hidden" name="tab" value="faculty">
+    <label class="field">Semester<select class="select" name="sem" data-autosubmit>{% for s in sems %}<option value="{{ s }}" {% if s == sem %}selected{% endif %}>Sem {{ s }}</option>{% endfor %}</select></label>
+    <span class="pill"><span class="dot" style="background:#d64545"></span>E engaged</span>
+    <span class="pill"><span class="dot" style="background:#b9d2ff"></span>F free</span>
+    <span class="pill"><span class="dot" style="background:#22a05a"></span>R free for remedial</span>
+  </form>
+  {% if not faculty %}<div class="empty">No faculty file for Sem {{ sem }} yet.</div>{% endif %}
+  {% for f in faculty %}
+  <div class="stack" style="gap:6px">
+    <div><b>{{ f.teacher }}</b> <span class="muted">· {{ f.subject }} · {{ f.grid.count('R') }} R periods</span></div>
+    <div class="table-wrap"><table class="t" style="width:auto">
+      <thead><tr><th></th>{% for p in config.PERIODS %}<th style="text-align:center">{{ p[0] }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for d in range(6) %}<tr><th style="padding:4px 10px">{{ config.DAY_SHORT[d] }}</th>
+        {% for p in range(8) %}{% set v = f.grid[d*8+p] %}<td style="padding:3px"><div style="width:38px;height:26px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;background:{{ {'E':'#fde2e2','F':'#eef4ff','R':'#dff5e8'}[v] }};color:{{ {'E':'#b42323','F':'#4a5f86','R':'#17663f'}[v] }}">{{ v }}</div></td>{% endfor %}
+      </tr>{% endfor %}
+      </tbody>
+    </table></div>
+  </div>
+  {% endfor %}
+</section>
+{% else %}
+<section class="card" aria-label="Students" data-pick-scope>
+  <form class="filters" method="get">
+    <label class="field">Semester<select class="select" name="sem" data-autosubmit>{% for s in sems %}<option value="{{ s }}" {% if s == sem %}selected{% endif %}>Sem {{ s }}</option>{% endfor %}</select></label>
+    <label class="field">Subject<select class="select" name="subject" data-autosubmit>
+      {% for s in subjects %}<option value="{{ s.id }}" {% if subject and s.id == subject.id %}selected{% endif %}>{{ 'Elective: ' if s.is_elective }}{{ s.name }}{% if counts.get(s.id) %} ✓ {{ counts[s.id] }}{% endif %}</option>{% endfor %}
+    </select></label>
+    <span class="pill">Rule: {{ rule_text }}</span>
+    <a class="muted" href="{{ url_for('rise.settings_page') }}#rules">Change rule</a>
+  </form>
+  {% if warning %}<div class="warnbox">{{ warning }}</div>{% endif %}
+  {% if subject is none %}
+    <div class="empty">No subjects in Sem {{ sem }} yet.</div>
+  {% else %}
+  <form method="post" action="{{ url_for('rise.students_confirm') }}" id="confirm-form">
+    <input type="hidden" name="subject_id" value="{{ subject.id }}">
+    <div class="actions">
+      <span class="pill navy" data-count>{{ rows|selectattr('picked')|list|length }} selected of {{ rows|length }}</span>
+      <button type="button" class="btn btn-second press" data-select="all">Select all</button>
+      <button type="button" class="btn btn-second press" data-select="none">Clear all</button>
+      <button type="button" class="btn btn-blue press" data-open="dlg-add-student">+ Add student</button>
+      <button type="button" class="btn btn-blue press" data-open="dlg-add-subject">+ Add subject</button>
+      {% if is_confirmed %}<span class="pill ok">Confirmed {{ confirmed_at|nice_time }}</span>{% else %}<span class="pill warn">Not confirmed yet</span>{% endif %}
+    </div>
+    <div class="table-wrap"><table class="t">
+      <thead><tr><th>Pick</th><th>Roll</th><th>USN</th><th>Name</th><th>Section</th>
+        <th>CIE 1 /{{ subject.max1|num }}</th><th>CIE 2 /{{ subject.max2|num }}</th><th>CIE 3 /{{ subject.max3|num }}</th><th>Score</th><th>Reason</th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr class="{{ 'picked' if r.picked }}">
+          <td><input class="check" type="checkbox" name="pick" value="{{ r.student.id }}" data-pick {% if r.picked %}checked{% endif %} aria-label="Pick {{ r.student.name }}"></td>
+          <td>{{ r.student.roll }}</td><td>{{ r.student.usn }}</td><td><b>{{ r.student.name }}</b></td><td>{{ r.student.section }}</td>
+          {% for v in r.raw %}<td>{{ v|num }}</td>{% endfor %}
+          <td><b>{{ (r.score|num ~ '%') if r.score is not none else '—' }}</b></td>
+          <td><span class="{{ 'why-auto' if r.source == 'auto' else 'why-hand' }}">{{ r.reason }}</span></td>
+        </tr>
+      {% else %}
+        <tr><td colspan="10">Nobody is below the cutoff in {{ subject.name }}. Use + Add student to add someone by hand.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    <div class="muted">Blank CIE marks are skipped, not counted as zero. Each CIE is turned into a % of its own max first.</div>
+  </form>
+  {% endif %}
+</section>
+{% if subject is not none %}
+<div class="card" style="flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between">
+  <p style="font-weight:700;flex:1 1 360px">Confirming saves each picked student’s score now (the snapshot), so the app can check after CIE 3 whether remedial classes helped.</p>
+  <button type="submit" form="confirm-form" class="btn btn-yellow press">Confirm remedial list</button>
+</div>
+
+<dialog id="dlg-add-student" aria-labelledby="add-st-title">
+  <form method="post" action="{{ url_for('rise.students_add') }}" class="stack">
+    <h2 id="add-st-title">Add a student to {{ subject.name }}</h2>
+    <input type="hidden" name="subject_id" value="{{ subject.id }}">
+    <label class="field">Student
+      <select class="select" name="student_id" required>
+        {% for st in others %}<option value="{{ st.id }}">{{ st.name }} · {{ st.usn }} · Sec {{ st.section }}</option>{% endfor %}
+      </select></label>
+    <div class="actions end"><button type="button" class="btn btn-second" data-close>Cancel</button><button class="btn btn-blue" type="submit">Add student</button></div>
+  </form>
+</dialog>
+<dialog id="dlg-add-subject" aria-labelledby="add-sub-title">
+  <form method="post" action="{{ url_for('rise.students_add_subject') }}" class="stack">
+    <h2 id="add-sub-title">Add a subject to Sem {{ sem }}</h2>
+    <input type="hidden" name="sem" value="{{ sem }}">
+    <label class="field">Subject name (same as in the faculty file)<input class="input" name="name" required></label>
+    <div class="actions">
+      {% for i in [1,2,3] %}<label class="field">CIE {{ i }} max<input class="input small" type="number" min="1" step="any" name="max{{ i }}" value="50"></label>{% endfor %}
+    </div>
+    <div class="actions end"><button type="button" class="btn btn-second" data-close>Cancel</button><button class="btn btn-blue" type="submit">Add subject</button></div>
+  </form>
+</dialog>
+{% endif %}
+{% endif %}
+{% endblock %}

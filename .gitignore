@@ -1,0 +1,28 @@
+# Real student data must NEVER go to GitHub.
+# Only the fake files in sample_data/ and the empty templates in rise/xlsx_templates/ are allowed.
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+!sample_data/**/*.xlsx
+!rise/xlsx_templates/*.xlsx
+
+# RISE data and backups
+RISE_data/
+*.db
+*.sqlite
+*.sqlite3
+*.rise
+secret.key
+pending/
+
+# Python / build
+__pycache__/
+*.pyc
+.venv/
+venv/
+build/
+dist/
+*.spec
+.pytest_cache/
+.DS_Store

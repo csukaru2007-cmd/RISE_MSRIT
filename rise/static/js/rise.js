@@ -1,0 +1,126 @@
+// Small helpers for RISE pages. Everything still works with plain forms; this only adds comfort.
+(function () {
+  // Submit a form when a select inside it changes (filters, pickers).
+  document.querySelectorAll("[data-autosubmit]").forEach(function (el) {
+    el.addEventListener("change", function () { el.form.submit(); });
+  });
+
+  // Drop boxes: highlight on drag, submit the form when a file is chosen.
+  document.querySelectorAll(".drop").forEach(function (drop) {
+    var input = drop.querySelector("input[type=file]");
+    ["dragenter", "dragover"].forEach(function (ev) {
+      drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add("over"); });
+    });
+    ["dragleave", "drop"].forEach(function (ev) {
+      drop.addEventListener(ev, function () { drop.classList.remove("over"); });
+    });
+    drop.addEventListener("drop", function (e) {
+      e.preventDefault();
+      if (e.dataTransfer.files.length) { input.files = e.dataTransfer.files; input.form.submit(); }
+    });
+    input.addEventListener("change", function () {
+      if (input.files.length) {
+        drop.querySelector(".drop-title").textContent = "Checking " + input.files[0].name + "…";
+        input.form.submit();
+      }
+    });
+  });
+
+  // Select all / Clear all and the "N selected of M" counter.
+  function updateCount(scope) {
+    var boxes = scope.querySelectorAll("input[data-pick]");
+    var n = 0;
+    boxes.forEach(function (b) {
+      if (b.checked) n++;
+      var tr = b.closest("tr");
+      if (tr) tr.classList.toggle("picked", b.checked);
+    });
+    var c = scope.querySelector("[data-count]");
+    if (c) c.textContent = n + " selected of " + boxes.length;
+  }
+  document.querySelectorAll("[data-pick-scope]").forEach(function (scope) {
+    scope.addEventListener("change", function (e) { if (e.target.matches("input[data-pick]")) updateCount(scope); });
+    scope.querySelectorAll("[data-select]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var on = btn.getAttribute("data-select") === "all";
+        scope.querySelectorAll("input[data-pick]").forEach(function (b) { b.checked = on; });
+        updateCount(scope);
+      });
+    });
+    updateCount(scope);
+  });
+
+  // Attendance: tap a student to switch present/absent.
+  document.querySelectorAll(".att-item input").forEach(function (box) {
+    function paint() { box.closest(".att-item").classList.toggle("absent", !box.checked); }
+    box.addEventListener("change", function () {
+      paint();
+      var form = box.form;
+      var all = form.querySelectorAll(".att-item input");
+      var on = form.querySelectorAll(".att-item input:checked").length;
+      var c = form.querySelector("[data-present-count]");
+      if (c) c.textContent = on + " of " + all.length + " present";
+    });
+    paint();
+  });
+
+  // Sessions per week: − / + steppers (1 or 2).
+  document.querySelectorAll("[data-stepper]").forEach(function (wrap) {
+    var input = wrap.querySelector("input");
+    var show = wrap.querySelector("[data-value]");
+    wrap.querySelectorAll("button").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var v = Math.min(2, Math.max(1, parseInt(input.value, 10) + parseInt(b.getAttribute("data-step"), 10)));
+        input.value = v; show.textContent = v;
+      });
+    });
+  });
+
+  // Dialogs: buttons with data-open="id" open a <dialog>, filling fields from data-* values.
+  document.querySelectorAll("[data-open]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var dlg = document.getElementById(btn.getAttribute("data-open"));
+      if (!dlg) return;
+      Object.keys(btn.dataset).forEach(function (k) {
+        if (k.indexOf("fill") !== 0) return;
+        var name = k.slice(4).toLowerCase();
+        var field = dlg.querySelector("[name=" + name + "]");
+        if (field) field.value = btn.dataset[k];
+        var text = dlg.querySelector("[data-text=" + name + "]");
+        if (text) text.textContent = btn.dataset[k];
+      });
+      if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", "");
+    });
+  });
+  document.querySelectorAll("dialog [data-close]").forEach(function (b) {
+    b.addEventListener("click", function () { b.closest("dialog").close(); });
+  });
+
+  // Long jobs (Make timetable, Reschedule): show a spinner line while the page works.
+  document.querySelectorAll("form[data-busy]").forEach(function (f) {
+    f.addEventListener("submit", function () {
+      var target = document.querySelector(f.getAttribute("data-busy"));
+      if (target) { target.classList.add("busy"); var t = target.querySelector("[data-busy-text]"); if (t) t.textContent = "Making the timetable for every semester… this can take a few seconds."; }
+      f.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-disabled", "true"); });
+    });
+  });
+
+  // Copy buttons.
+  document.querySelectorAll("[data-copy]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var el = document.getElementById(b.getAttribute("data-copy"));
+      el.select();
+      if (navigator.clipboard) navigator.clipboard.writeText(el.value);
+      b.textContent = "Copied";
+    });
+  });
+
+  // Forms that need a typed confirmation word.
+  document.querySelectorAll("[data-confirm-word]").forEach(function (form) {
+    var input = form.querySelector("input[name=confirm]");
+    var btn = form.querySelector("button[type=submit]");
+    function upd() { btn.disabled = input.value.trim() !== form.getAttribute("data-confirm-word"); }
+    input.addEventListener("input", upd);
+    upd();
+  });
+})();

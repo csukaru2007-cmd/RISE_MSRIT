@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block body %}
+<section class="card" aria-label="Current term">
+  <div class="card-head"><h2>Current term</h2><span class="muted">Odd term shows Sem 1, 3, 5, 7. Even term shows Sem 2, 4, 6, 8.</span></div>
+  <form method="post" action="{{ url_for('rise.settings_term') }}" class="seg" role="group" aria-label="Term" style="align-self:flex-start">
+    <button type="submit" name="term" value="odd" aria-pressed="{{ 'true' if settings.term == 'odd' else 'false' }}">Odd term</button>
+    <button type="submit" name="term" value="even" aria-pressed="{{ 'true' if settings.term == 'even' else 'false' }}">Even term</button>
+  </form>
+</section>
+
+<form method="post" action="{{ url_for('rise.settings_save') }}" class="stack" style="gap:24px">
+<section class="card" id="rules" aria-label="Selection rule">
+  <div class="card-head"><h2>Who needs remedial · per semester</h2><span class="muted">Each CIE is turned into a % of its own max first.</span></div>
+  {% for sem in config.term_sems(settings.term) %}
+  {% set r = settings.rules[sem|string] %}
+  <div class="rule-row">
+    <b>Sem {{ sem }}</b>
+    <label class="field"><span class="sr-only">Rule for Sem {{ sem }}</span>
+      <select class="select" name="rule_{{ sem }}">{% for k, v in config.RULES.items() %}<option value="{{ k }}" {% if k == r.rule %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+    <label class="field">Cutoff %<input class="input small" type="number" min="0" max="100" step="any" name="cutoff_{{ sem }}" value="{{ r.cutoff|num }}"></label>
+  </div>
+  {% if warnings[sem] %}<div class="warnbox">Sem {{ sem }}: {{ warnings[sem] }}</div>{% endif %}
+  {% endfor %}
+  <p class="muted">Average of all 3 and Best 2 of 3 use only the CIEs that have happened. Blank marks are skipped, never counted as zero.</p>
+</section>
+
+<section class="card" aria-label="Timetable settings">
+  <h2>Remedial classes</h2>
+  <div class="num-grid">
+    <label class="field">Smallest class (fewer = teacher handles directly)<input class="input" type="number" min="1" name="min_size" value="{{ settings.min_size }}"></label>
+    <label class="field">Biggest class (more = split, sections kept together)<input class="input" type="number" min="2" name="max_size" value="{{ settings.max_size }}"></label>
+    <label class="field">2 classes a week from this many students (fewer get 1)<input class="input" type="number" min="1" name="two_sessions_from" value="{{ settings.two_sessions_from }}"></label>
+    <label class="field">Remedial start date (attendance counts from here)<input class="input" type="date" name="start_date" value="{{ settings.start_date }}"></label>
+    <label class="field">Good attendance from (%)<input class="input" type="number" min="1" max="100" name="good_attendance" value="{{ settings.good_attendance }}"></label>
+  </div>
+</section>
+<div class="actions end"><button class="btn btn-yellow press" type="submit">Save settings</button></div>
+</form>
+
+<section class="card" aria-label="Branches">
+  <h2>Branches</h2>
+  <div class="actions">{% for b in branches %}<span class="pill">{{ b }}</span>{% endfor %}</div>
+  <form method="post" action="{{ url_for('rise.settings_branch') }}" class="actions">
+    <label class="field">New branch name<input class="input" name="name" placeholder="e.g. CSE"></label>
+    <button class="btn btn-blue press" type="submit" style="align-self:flex-end">+ Add branch</button>
+  </form>
+</section>
+
+<section class="card" aria-label="Backup">
+  <h2>Backup</h2>
+  <p class="muted">One file with everything: students, marks, lists and snapshots, timetables, attendance and settings. Keep a copy on a pen drive or Google Drive. Restore puts everything back exactly as it was in that file (on this laptop or a new one).</p>
+  <div class="actions">
+    <a class="btn btn-blue press" href="{{ url_for('rise.backup') }}">Download backup</a>
+    <form method="post" action="{{ url_for('rise.restore') }}" enctype="multipart/form-data" class="actions">
+      <label class="field">Backup file (.rise)<input class="input" type="file" name="file" accept=".rise,.db" required></label>
+      <button class="btn btn-second press" type="submit" style="align-self:flex-end">Restore from backup</button>
+    </form>
+  </div>
+  {% if not demo %}<p class="muted">Data folder on this computer: <code>{{ data_dir }}</code></p>{% endif %}
+</section>
+
+<section class="card danger-card" aria-label="Danger zone">
+  <h2 style="color:var(--red)">Danger zone</h2>
+  <p class="muted">Delete last term's data: everything stored for the semesters of the other term{% if old_data %} (now: Sem {{ old_data|join(', ') }}){% else %} (there is none now){% endif %}. Download a backup first.</p>
+  <form method="post" action="{{ url_for('rise.settings_delete_old') }}" class="actions" data-confirm-word="DELETE">
+    <label class="field">Type DELETE to confirm<input class="input" name="confirm" autocomplete="off"></label>
+    <button class="btn btn-danger press" type="submit" style="align-self:flex-end">Delete last term's data</button>
+  </form>
+</section>
+{% endblock %}

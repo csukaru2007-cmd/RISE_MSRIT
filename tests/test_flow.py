@@ -1,0 +1,333 @@
+"""End-to-end test of RISE with the FAKE sample files: every page and button of the main flow."""
+import datetime as dt
+import io
+import json
+import os
+import re
+
+import openpyxl
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SAMPLE = os.path.join(ROOT, "sample_data", "aiml")
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("RISE_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("RISE_DEMO", raising=False)
+    from rise import create_app
+    app = create_app()
+    app.testing = True
+    with app.test_client() as c:
+        yield c
+
+
+def upload(c, kind, name):
+    with open(os.path.join(SAMPLE, name), "rb") as fh:
+        r = c.post(f"/uploads/{kind}", data={"file": (fh, name)}, content_type="multipart/form-data")
+    assert r.status_code == 302
+    page = c.get("/uploads").get_data(as_text=True)
+    assert "check before saving" in page
+    r = c.post(f"/uploads/{kind}/confirm")
+    assert r.status_code == 302
+    return page
+
+
+def db(c):
+    from rise import db as rdb
+    return rdb.connect()
+
+
+def confirm_all(c):
+    conn = db(c)
+    subs = conn.execute("SELECT id, sem FROM subjects").fetchall()
+    conn.close()
+    for sid, sem in subs:
+        page = c.get(f"/students?sem={sem}&subject={sid}").get_data(as_text=True)
+        picks = re.findall(r'name="pick" value="(\d+)"[^>]*checked', page)
+        r = c.post("/students/confirm", data={"subject_id": sid, "pick": picks})
+        assert r.status_code == 302
+    return len(subs)
+
+
+def setup_full(c):
+    upload(c, "marks", "student_marks_cie1_cie2.xlsx")
+    upload(c, "faculty", "faculty.xlsx")
+    upload(c, "classes", "class_timetable.xlsx")
+    confirm_all(c)
+
+
+def test_pages_open_empty(client):
+    for url in ["/", "/uploads", "/students", "/timetable", "/attendance", "/settings"]:
+        r = client.get(url)
+        assert r.status_code == 200, url
+        assert "RISE" in r.get_data(as_text=True)
+
+
+def test_templates_download(client):
+    for kind in ["marks", "faculty", "classes"]:
+        r = client.get(f"/template/{kind}")
+        assert r.status_code == 200
+        openpyxl.load_workbook(io.BytesIO(r.data))
+
+
+def test_upload_errors_are_listed_and_good_rows_saved(client):
+    with open(os.path.join(SAMPLE, "student_marks_with_mistakes.xlsx"), "rb") as fh:
+        client.post("/uploads/marks", data={"file": (fh, "m.xlsx")}, content_type="multipart/form-data")
+    page = client.get("/uploads").get_data(as_text=True)
+    assert "62 is more than the max of 50" in page
+    assert "letter O instead of zero" in page
+    assert "is repeated" in page
+    assert "Name is blank" in page
+    conn = db(client)
+    assert conn.execute("SELECT COUNT(*) FROM students").fetchone()[0] == 0  # nothing saved yet
+    client.post("/uploads/marks/confirm")
+    n = conn.execute("SELECT COUNT(*) FROM students WHERE sem=3").fetchone()[0]
+    assert n == 60 - 4  # the 4 rows with errors are left out, every other row is saved
+    conn.close()
+
+
+def test_wrong_file_in_wrong_box(client):
+    with open(os.path.join(SAMPLE, "faculty.xlsx"), "rb") as fh:
+        client.post("/uploads/classes", data={"file": (fh, "f.xlsx")}, content_type="multipart/form-data")
+    page = client.get("/uploads").get_data(as_text=True)
+    assert "Is this the class timetable template?" in page
+
+
+def test_rolls_are_alphabetical(client):
+    upload(client, "marks", "student_marks_cie1_cie2.xlsx")
+    conn = db(client)
+    rows = conn.execute("SELECT name, roll FROM students WHERE sem=3 ORDER BY roll").fetchall()
+    names = [r[0] for r in rows]
+    assert names == sorted(names, key=str.lower)
+    assert [r[1] for r in rows] == list(range(1, len(rows) + 1))
+    conn.close()
+
+
+def test_scores_and_rules():
+    from rise import selection
+    assert selection.score([40, None, 60], "avg3") == 50          # blank skipped, not zero
+    assert selection.score([20, 80, 60], "best2") == 70
+    assert selection.score([20, None, None], "best2") == 20
+    assert selection.score([20, 30, None], "cie3") is None          # CIE 3 not happened
+    assert selection.rule_warning("cie3", {1, 2}).startswith("CIE 3 has not happened")
+
+
+def test_full_flow(client):
+    setup_full(client)
+    conn = db(client)
+    n_rem = conn.execute("SELECT COUNT(*) FROM remedial").fetchone()[0]
+    assert n_rem > 0
+    # snapshot saved for every auto-picked student
+    assert conn.execute("SELECT COUNT(*) FROM remedial WHERE snapshot IS NULL").fetchone()[0] == 0
+
+    # make timetable
+    r = client.post("/timetable/make")
+    assert r.status_code == 302
+    page = client.get("/timetable").get_data(as_text=True)
+    assert "Sem 3" in page
+    st = json.loads(conn.execute("SELECT unplaced FROM timetable_state").fetchone()[0])
+    # the sample data has one teacher with a single R period for 2 sessions: must be reported
+    assert st and st[0]["want"] == 2 and "1 day" in st[0]["why"]
+
+    # every placed class respects the rules
+    from rise import config
+    sessions = conn.execute("SELECT * FROM sessions").fetchall()
+    assert sessions
+    for s in sessions:
+        slot = config.slot_index(s["day"], s["period"])
+        grids = [g[0] for g in conn.execute("SELECT grid FROM faculty WHERE sem=? AND teacher=?", (s["sem"], s["teacher"]))]
+        assert any(g[slot] == "R" for g in grids)
+        for sec in json.loads(s["sections"]):
+            g = conn.execute("SELECT grid FROM sections WHERE sem=? AND section=?", (s["sem"], sec)).fetchone()[0]
+            assert g[slot] == "F"
+    seen_t, seen_s, seen_r = set(), set(), set()
+    for s in sessions:
+        slot = (s["day"], s["period"])
+        assert (s["teacher"], slot) not in seen_t
+        seen_t.add((s["teacher"], slot))
+        assert (s["room"], slot) not in seen_r
+        seen_r.add((s["room"], slot))
+        for sid in json.loads(s["students"]):
+            assert (sid, slot) not in seen_s
+            seen_s.add((sid, slot))
+    # a group never meets twice on one day
+    days = {}
+    for s in sessions:
+        key = (s["group_key"], s["day"])
+        assert key not in days
+        days[key] = True
+
+    # save is refused before the check
+    client.post("/timetable/save")
+    assert conn.execute("SELECT status FROM timetable_state").fetchone()[0] != "saved"
+
+    # fix anything that could not be placed: Reduce to 1, else give to the teacher directly
+    for _ in range(20):
+        un = json.loads(conn.execute("SELECT unplaced FROM timetable_state").fetchone()[0])
+        if not un:
+            break
+        if un[0]["want"] > 1:
+            client.post("/timetable/reduce", data={"index": 0})
+        else:
+            client.post("/timetable/direct", data={"index": 0})
+    client.post("/timetable/check")
+    checks = json.loads(conn.execute("SELECT check_result FROM timetable_state").fetchone()[0])
+    assert all(c["ok"] for c in checks), checks
+    page = client.get("/timetable").get_data(as_text=True)
+    assert "All timetables checked and perfect" in page
+
+    # moving a class onto a clash turns the check red and turns Save off
+    s0, s1 = conn.execute("SELECT id, day, period FROM sessions WHERE sem=3 LIMIT 2").fetchall()
+    teacher_clash = conn.execute("SELECT id FROM sessions WHERE id=?", (s0[0],)).fetchone()
+    client.post("/timetable/move", data={"session_id": s1[0], "day": s0[1], "period": s0[2], "room": "Room 301"})
+    client.post("/timetable/check")
+    checks = json.loads(conn.execute("SELECT check_result FROM timetable_state").fetchone()[0])
+    assert not all(c["ok"] for c in checks)
+    assert "clash" in client.get("/timetable?sem=3").get_data(as_text=True)
+    # move it back with a fresh build, check, save
+    _ = teacher_clash
+    client.post("/timetable/make")
+    for _ in range(20):
+        un = json.loads(conn.execute("SELECT unplaced FROM timetable_state").fetchone()[0])
+        if not un:
+            break
+        client.post("/timetable/reduce" if un[0]["want"] > 1 else "/timetable/direct", data={"index": 0})
+    client.post("/timetable/check")
+    client.post("/timetable/save")
+    assert conn.execute("SELECT status FROM timetable_state").fetchone()[0] == "saved"
+
+    # downloads
+    for url in ["/timetable/all.xlsx", "/timetable/sem/3.xlsx", "/timetable/lists/3.xlsx"]:
+        r = client.get(url)
+        assert r.status_code == 200, url
+        wb = openpyxl.load_workbook(io.BytesIO(r.data))
+        assert wb.sheetnames
+    wb = openpyxl.load_workbook(io.BytesIO(client.get("/timetable/lists/3.xlsx").data))
+    assert wb.sheetnames == ["By subject", "By teacher", "By section", "Whole semester", "Each student"]
+
+    # attendance on the next date that has classes
+    day = dt.date.today()
+    for _ in range(7):
+        page = client.get(f"/attendance?date={day.isoformat()}").get_data(as_text=True)
+        if "Save attendance" in page:
+            break
+        day += dt.timedelta(days=1)
+    assert "Save attendance" in page
+    sid = int(re.search(r'name="session_id" value="(\d+)"', page).group(1))
+    studs = json.loads(conn.execute("SELECT students FROM sessions WHERE id=?", (sid,)).fetchone()[0])
+    client.post("/attendance/save", data={"date": day.isoformat(), "session_id": sid, "present": studs[1:]})
+    marked = conn.execute("SELECT COUNT(*), SUM(present) FROM attendance WHERE session_id=?", (sid,)).fetchone()
+    assert marked[0] == len(studs) and marked[1] == len(studs) - 1
+    client.post("/attendance/status", data={"date": day.isoformat(), "session_id": sid, "status": "cancelled"})
+    assert conn.execute("SELECT status FROM class_days WHERE session_id=?", (sid,)).fetchone()[0] == "cancelled"
+    client.post("/attendance/status", data={"date": day.isoformat(), "session_id": sid, "status": "open"})
+    client.post("/attendance/save", data={"date": day.isoformat(), "session_id": sid, "present": studs})
+
+    # CIE 3 arrives: upload the full file, snapshot stays, improvement check fills in
+    snap_before = conn.execute("SELECT SUM(snapshot) FROM remedial").fetchone()[0]
+    upload(client, "marks", "student_marks_all_cies.xlsx")
+    assert conn.execute("SELECT SUM(snapshot) FROM remedial").fetchone()[0] == snap_before
+    page = client.get("/").get_data(as_text=True)
+    assert "Pick a semester to see the charts" in page
+    page = client.get("/?sem=3").get_data(as_text=True)
+    assert "Below cutoff by section" in page and "Weakest subjects" in page
+    from rise import reports, db as rdb
+    rows = reports.gather(conn, "CSE (AI & ML)", [3, 5, 7], rdb.get_settings(conn))
+    imp = reports.improvement(rows, 75)
+    assert imp["total"] > 0 and imp["waiting"] == 0
+    assert imp["table"]["crossed"]["good"] + imp["table"]["crossed"]["low"] > 0
+
+    # report: All = one sheet per sem, one sem = one sheet
+    wb = openpyxl.load_workbook(io.BytesIO(client.get("/report.xlsx").data))
+    assert wb.sheetnames == ["Sem 3", "Sem 5", "Sem 7"]
+    wb = openpyxl.load_workbook(io.BytesIO(client.get("/report.xlsx?sem=5").data))
+    assert wb.sheetnames == ["Sem 5"]
+    conn.close()
+
+
+def test_min_and_max_class_size(client):
+    setup_full(client)
+    conn = db(client)
+    from rise import db as rdb
+    rdb.set_setting("min_size", 6, conn)
+    rdb.set_setting("max_size", 8, conn)
+    client.post("/timetable/make")
+    direct = json.loads(conn.execute("SELECT direct FROM timetable_state").fetchone()[0])
+    assert all(d["students"] < 6 for d in direct)
+    for s in conn.execute("SELECT students, sections, group_label FROM sessions"):
+        secs = json.loads(s[1])
+        n = len(json.loads(s[0]))
+        assert n <= 8 or len(secs) == 1  # only a single big section can be over the max
+    conn.close()
+
+
+def test_hand_added_student_and_subject(client):
+    setup_full(client)
+    conn = db(client)
+    sub = conn.execute("SELECT id FROM subjects WHERE sem=3 ORDER BY name LIMIT 1").fetchone()[0]
+    in_list = {r[0] for r in conn.execute("SELECT student_id FROM remedial WHERE subject_id=?", (sub,))}
+    other = conn.execute("SELECT id FROM students WHERE sem=3").fetchall()
+    other = next(r[0] for r in other if r[0] not in in_list)
+    client.post("/students/add", data={"subject_id": sub, "student_id": other})
+    page = client.get(f"/students?sem=3&subject={sub}").get_data(as_text=True)
+    assert "Added by hand" in page
+    client.post("/students/add_subject", data={"sem": 3, "name": "Extra Lab", "max1": 25})
+    assert conn.execute("SELECT max1 FROM subjects WHERE name='Extra Lab'").fetchone()[0] == 25
+    conn.close()
+
+
+def test_settings_term_switch_backup_restore(client):
+    setup_full(client)
+    conn = db(client)
+    r = client.post("/settings", data={"rule_3": "cie3", "cutoff_3": "45", "min_size": "3", "max_size": "40",
+                                        "two_sessions_from": "16", "good_attendance": "75", "start_date": "2026-12-01"})
+    assert r.status_code == 302
+    page = client.get("/settings").get_data(as_text=True)
+    assert "CIE 3 has not happened yet" in page
+
+    backup = client.get("/backup")
+    assert backup.status_code == 200 and backup.data[:15] == b"SQLite format 3"
+
+    page = client.post("/settings/term", data={"term": "even"}).get_data(as_text=True)
+    assert "Switch and delete" in page
+    client.post("/settings/term", data={"term": "even", "action": "delete"})
+    assert conn.execute("SELECT COUNT(*) FROM students").fetchone()[0] == 0
+    assert "Even term" in client.get("/").get_data(as_text=True)
+
+    r = client.post("/restore", data={"file": (io.BytesIO(backup.data), "b.rise")}, content_type="multipart/form-data")
+    assert r.status_code == 302
+    assert conn.execute("SELECT COUNT(*) FROM students").fetchone()[0] > 0
+    assert "Odd term" in client.get("/").get_data(as_text=True)
+
+    r = client.post("/restore", data={"file": (io.BytesIO(b"not a db"), "x.rise")}, content_type="multipart/form-data")
+    assert "not a RISE backup" in client.get("/settings").get_data(as_text=True)
+
+    client.post("/settings/branch", data={"name": "CSE"})
+    assert "CSE" in json.dumps(json.loads(conn.execute("SELECT value FROM settings WHERE key='branches'").fetchone()[0]))
+    conn.close()
+
+
+def test_branches_are_separate(client):
+    setup_full(client)
+    client.post("/branch", data={"branch": "CSE (Cyber Security)"})
+    page = client.get("/students").get_data(as_text=True)
+    assert "No students yet" in page
+
+
+def test_demo_mode(tmp_path, monkeypatch):
+    monkeypatch.setenv("RISE_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("RISE_DEMO", "1")
+    from rise import create_app
+    app = create_app()
+    c = app.test_client()
+    page = c.get("/").get_data(as_text=True)
+    assert "Demo" in page
+    from rise import db as rdb
+    conn = rdb.connect()
+    assert conn.execute("SELECT COUNT(*) FROM attendance").fetchone()[0] > 0
+    assert conn.execute("SELECT COUNT(*) FROM timetable_state WHERE status='saved'").fetchone()[0] == 2
+    c.post("/demo/reset")
+    assert conn.execute("SELECT COUNT(*) FROM students").fetchone()[0] > 0
+    conn.close()

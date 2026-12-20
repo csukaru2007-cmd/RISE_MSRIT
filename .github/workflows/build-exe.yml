@@ -1,0 +1,55 @@
+# Builds RISE.exe for Windows on GitHub's computers.
+# Runs the tests first. Get the .exe from the "Actions" tab (Artifacts: RISE-windows),
+# or from "Releases" when a version tag like v1.0.0 is pushed.
+name: Build RISE.exe
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller pytest
+      - name: Test
+        run: python -m pytest -q tests
+      - name: Build RISE.exe
+        run: >
+          pyinstaller --noconfirm --onefile --console --name RISE
+          --icon packaging/rise.ico
+          --add-data "rise/templates;rise/templates"
+          --add-data "rise/static;rise/static"
+          --add-data "rise/xlsx_templates;rise/xlsx_templates"
+          run.py
+      - name: Smoke test the .exe
+        shell: pwsh
+        run: |
+          $env:RISE_DATA_DIR = "$env:RUNNER_TEMP\rise_test"
+          $env:RISE_PORT = "5099"
+          $p = Start-Process -FilePath dist\RISE.exe -ArgumentList "--no-browser" -PassThru
+          Start-Sleep -Seconds 15
+          $r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:5099/
+          Stop-Process -Id $p.Id
+          if ($r.StatusCode -ne 200) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RISE-windows
+          path: dist/RISE.exe
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/RISE.exe

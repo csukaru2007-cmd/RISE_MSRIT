@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block body %}
+<section class="next" aria-label="Next step">
+  <div class="next-text">
+    <div class="next-kicker"><span class="dot" style="background:var(--cyan)"></span>NEXT STEP</div>
+    {% if classes and step.title.startswith('Mark') %}
+    <h2>{{ classes|length }} remedial class{{ 'es' if classes|length != 1 }} today</h2>
+    <p>Mark attendance after each class. Everyone starts as present.</p>
+    {% else %}
+    <h2>{{ step.title }}</h2>
+    <p>{{ step.text }}</p>
+    {% endif %}
+  </div>
+  <a class="btn btn-yellow press" href="{{ step.url }}">{{ step.button }}</a>
+</section>
+
+<div class="row">
+  <section class="card grow3" aria-label="Today's classes">
+    <div class="card-head"><h2>Today’s remedial classes</h2><span class="muted">{{ today.strftime('%A %d %B %Y') }}</span></div>
+    {% for c in classes %}
+    <div class="class-row">
+      <div class="period-badge"><b>{{ config.PERIODS[c.period][0] }}</b><span>{{ config.PERIODS[c.period][1] }}</span></div>
+      <div class="class-main">
+        <div class="class-title">{{ c.group_label }}</div>
+        <div class="muted">Sem {{ c.sem }} · {{ c.teacher }} · {{ c.room }} · {{ c.students|length }} students
+          {% if c.status == 'cancelled' %} · <b>cancelled</b>{% elif c.status == 'holiday' %} · <b>holiday</b>{% elif c.marked %} · attendance marked{% endif %}</div>
+      </div>
+      <a class="btn btn-blue press" href="{{ url_for('rise.attendance_page', date=today.isoformat()) }}#class-{{ c.id }}">Mark attendance</a>
+    </div>
+    {% else %}
+    <div class="empty">No remedial classes today{% if step.title != "Mark today's attendance" %} (the timetable is not saved yet){% endif %}.</div>
+    {% endfor %}
+  </section>
+  <section class="card grow1" aria-label="Shortcuts">
+    <h2>Shortcuts</h2>
+    <a class="btn btn-second press" href="{{ url_for('rise.uploads') }}">Upload Excel files</a>
+    <a class="btn btn-second press" href="{{ url_for('rise.timetable') }}">Make timetable</a>
+    <a class="btn btn-second press" href="#results">Download reports</a>
+    <a class="btn btn-second press" href="{{ url_for('rise.settings_page') }}">Settings</a>
+  </section>
+</div>
+
+<section id="results" class="card" aria-label="Results and reports">
+  <div class="card-head">
+    <h2>Results and reports</h2>
+    <a class="btn btn-blue press" href="{{ url_for('rise.report_download', sem=sem or '', section=section or '', subject=subject or '') }}">Download report (Excel)</a>
+  </div>
+  <form class="filters" method="get" action="{{ url_for('rise.home') }}#results">
+    <label class="field">Semester
+      <select class="select" name="sem" data-autosubmit>
+        <option value="">All</option>
+        {% for s in sems %}<option value="{{ s }}" {% if s == sem %}selected{% endif %}>Sem {{ s }}</option>{% endfor %}
+      </select></label>
+    <label class="field">Section
+      <select class="select" name="section" data-autosubmit>
+        <option value="">All</option>
+        {% for s in sections %}<option {% if s == section %}selected{% endif %}>{{ s }}</option>{% endfor %}
+      </select></label>
+    <label class="field">Subject
+      <select class="select" name="subject" data-autosubmit>
+        <option value="">All</option>
+        {% for s in subjects %}<option {% if s == subject %}selected{% endif %}>{{ s }}</option>{% endfor %}
+      </select></label>
+    <noscript><button class="btn btn-second" type="submit">Show</button></noscript>
+    <span class="muted">{% if sem %}Download gives the Sem {{ sem }} sheet.{% else %}Download gives one sheet per semester.{% endif %}</span>
+  </form>
+</section>
+
+<div class="stats">
+  {% set s = stats %}
+  <div class="card"><div class="stat-label">Students<span class="dot" style="background:var(--blue)"></span></div><div class="stat-value">{{ s.students }}</div><div class="muted">in this filter</div></div>
+  <div class="card"><div class="stat-label">Below cutoff<span class="dot" style="background:#d64545"></span></div><div class="stat-value">{{ s.below }}</div><div class="muted">below in at least one subject</div></div>
+  <div class="card"><div class="stat-label">In remedial<span class="dot" style="background:var(--yellow)"></span></div><div class="stat-value">{{ s.remedial }}</div><div class="muted">on a confirmed list</div></div>
+  <div class="card"><div class="stat-label">Attendance<span class="dot" style="background:var(--cyan)"></span></div><div class="stat-value">{{ s.attendance if s.attendance is not none else '—' }}{% if s.attendance is not none %}<small>%</small>{% endif %}</div><div class="muted">average in remedial classes</div></div>
+  <div class="card"><div class="stat-label">Improved<span class="dot" style="background:#22a05a"></span></div><div class="stat-value">{{ s.improved }}<small> of {{ s.improved_of }}</small></div><div class="muted">CIE 3 better than the snapshot</div></div>
+</div>
+
+<section class="card" aria-label="Improvement check">
+  <div class="card-head"><h2>Improvement check · CIE 3</h2><span class="muted">Compared with each student’s score when the remedial list was confirmed</span></div>
+  {% set t = imp.table %}
+  <div class="table-wrap">
+  <table class="imp">
+    <thead><tr><th>Result</th><th>Attendance ≥ {{ settings.good_attendance }}%</th><th>Attendance &lt; {{ settings.good_attendance }}%</th></tr></thead>
+    <tbody>
+      <tr><td><span class="dot" style="background:#22a05a"></span> Crossed the cutoff</td><td class="big">{{ t.crossed.good }}</td><td class="big">{{ t.crossed.low }}</td></tr>
+      <tr><td><span class="dot" style="background:var(--yellow)"></span> Improved, still below</td><td class="big">{{ t.improved.good }}</td><td class="big">{{ t.improved.low }}</td></tr>
+      <tr><td><span class="dot" style="background:#d64545"></span> No change or dropped</td><td class="big">{{ t.same.good }}</td><td class="big">{{ t.same.low }}</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="muted">{% if imp.waiting %}{{ imp.waiting }} student-subject pair{{ 's' if imp.waiting != 1 }} still waiting for CIE 3 marks. {% endif %}Upload the marks file again after CIE 3 and this updates by itself.</p>
+</section>
+
+{% if not sem %}
+<div class="empty">Pick a semester to see the charts and the weakest subjects.</div>
+{% else %}
+<div class="row">
+  <section class="card grow1" aria-label="Fail percent by section">
+    <h2>Below cutoff by section</h2>
+    <p class="muted">Share of {{ subject or 'subject' }} scores below the cutoff, Sem {{ sem }}</p>
+    <div class="bars">
+      {% for f in charts.fail %}
+      <div class="bar-row"><span>Section {{ f.section }}</span><div class="bar-track"><div class="bar-fill" style="width: {{ f.pct }}%; background:#d64545"></div></div><span>{{ f.pct }}%</span></div>
+      {% else %}<div class="empty">No marks yet.</div>{% endfor %}
+    </div>
+  </section>
+  <section class="card grow3" aria-label="Class average per CIE">
+    <h2>Class average per CIE</h2>
+    <div class="legend"><span><span class="dot" style="background:#8fb4ff"></span> CIE 1</span><span><span class="dot" style="background:var(--blue)"></span> CIE 2</span><span><span class="dot" style="background:var(--navy)"></span> CIE 3</span></div>
+    <div class="cols">
+      {% for a in charts.avg %}
+      <div class="col-group">
+        <div class="col-bars">
+          {% for v in a.cies %}
+          <div class="col-bar" style="height: {{ (v or 0) * 1.6 }}px; background: {{ ['#8fb4ff', '#2457d6', '#10264d'][loop.index0] }}" title="CIE {{ loop.index }}: {{ v if v is not none else 'not done' }}"><span>{{ v if v is not none else '' }}</span></div>
+          {% endfor %}
+        </div>
+        <b>Sec {{ a.section }}</b>
+      </div>
+      {% endfor %}
+    </div>
+    <p class="muted">Average % of each CIE (each CIE turned into a % of its own max).</p>
+  </section>
+</div>
+<section class="card" aria-label="Weakest subjects">
+  <h2>Weakest subjects · Sem {{ sem }}</h2>
+  <div class="table-wrap"><table class="t">
+    <thead><tr><th>Subject</th><th>Below cutoff</th><th>% below</th><th>Average score</th></tr></thead>
+    <tbody>
+      {% for w in weakest %}<tr><td><b>{{ w.subject }}</b></td><td>{{ w.below }} of {{ w.of }}</td><td>{{ w.pct }}%</td><td>{{ w.avg }}%</td></tr>
+      {% else %}<tr><td colspan="4">No marks yet.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endif %}
+{% endblock %}

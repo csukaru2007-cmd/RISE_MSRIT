@@ -1,0 +1,766 @@
+"""Every page and button of RISE."""
+import datetime as dt
+import hashlib
+import json
+import os
+import sqlite3
+import tempfile
+
+from flask import (Blueprint, abort, flash, redirect, render_template, request, send_file, session,
+                   url_for)
+
+from . import attendance, config, db, excel_export, excel_import, reports, scheduler, selection
+
+bp = Blueprint("rise", __name__)
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+KINDS = {
+    "marks": {"title": "Student marks", "file": "student_marks_template.xlsx",
+              "hint": "USN, name, section and CIE 1 to 3 marks for every subject."},
+    "faculty": {"title": "Faculty", "file": "faculty_template.xlsx",
+                "hint": "Each teacher, their subject and their week: E engaged, F free, R free for remedial."},
+    "classes": {"title": "Class timetable", "file": "class_timetable_template.xlsx",
+                "hint": "Each section's classroom and week: E has a class, F free."},
+}
+
+
+# ------------------------------------------------------------------ helpers
+
+def S():
+    return db.get_settings()
+
+
+def branch():
+    branches = S()["branches"]
+    b = session.get("branch")
+    if b not in branches:
+        b = branches[0]
+        session["branch"] = b
+    return b
+
+
+def term_sems():
+    return config.term_sems(S()["term"])
+
+
+def term_label():
+    t = S()["term"]
+    sems = ", ".join(str(s) for s in config.term_sems(t))
+    return f"{'Odd' if t == 'odd' else 'Even'} term · Sem {sems}"
+
+
+def sems_present(conn, b):
+    rows = conn.execute("SELECT DISTINCT sem FROM students WHERE branch=? UNION "
+                        "SELECT DISTINCT sem FROM subjects WHERE branch=? ORDER BY 1", (b, b)).fetchall()
+    have = {r[0] for r in rows}
+    return [s for s in term_sems() if s in have]
+
+
+def int_arg(name, default=None):
+    try:
+        return int(request.values.get(name))
+    except (TypeError, ValueError):
+        return default
+
+
+def back(default="rise.home"):
+    return redirect(request.referrer or url_for(default))
+
+
+@bp.app_context_processor
+def page_globals():
+    try:
+        b = branch()
+        s = S()
+    except sqlite3.Error:
+        return {}
+    return {"branch": b, "branches": s["branches"], "term_label": term_label(), "settings": s,
+            "endpoint": request.endpoint or ""}
+
+
+@bp.app_template_filter("nice_time")
+def nice_time(iso):
+    if not iso:
+        return ""
+    try:
+        t = dt.datetime.fromisoformat(iso)
+    except ValueError:
+        return iso
+    return t.strftime("%d %b, %I:%M %p").replace(" 0", " ")
+
+
+@bp.app_template_filter("num")
+def num(v):
+    if v is None:
+        return "—"
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return f"{v:g}" if isinstance(v, float) else str(v)
+
+
+@bp.route("/branch", methods=["POST"])
+def set_branch():
+    b = request.form.get("branch")
+    if b in S()["branches"]:
+        session["branch"] = b
+    return back()
+
+
+@bp.route("/static-check")
+def static_check():
+    return {"ok": True, "data_dir": config.data_dir() if not config.demo_mode() else "demo"}
+
+
+# ------------------------------------------------------------------ home
+
+def next_step(conn, b):
+    sems = term_sems()
+    q = ",".join("?" * len(sems))
+    n_students = conn.execute(f"SELECT COUNT(*) FROM students WHERE branch=? AND sem IN ({q})", (b, *sems)).fetchone()[0]
+    n_fac = conn.execute(f"SELECT COUNT(*) FROM faculty WHERE branch=? AND sem IN ({q})", (b, *sems)).fetchone()[0]
+    n_sec = conn.execute(f"SELECT COUNT(*) FROM sections WHERE branch=? AND sem IN ({q})", (b, *sems)).fetchone()[0]
+    if not (n_students and n_fac and n_sec):
+        missing = [n for n, v in (("student marks", n_students), ("faculty", n_fac), ("class timetable", n_sec)) if not v]
+        return {"title": "Upload the Excel files", "text": f"Still needed: {', '.join(missing)}.",
+                "button": "Go to Uploads", "url": url_for("rise.uploads")}
+    n_conf = conn.execute(f"SELECT COUNT(*) FROM remedial r JOIN subjects s ON s.id=r.subject_id "
+                          f"WHERE s.branch=? AND s.sem IN ({q})", (b, *sems)).fetchone()[0]
+    if not n_conf:
+        return {"title": "Confirm the remedial list", "text": "Check who the rule picked, add or remove students, then confirm.",
+                "button": "Go to Students", "url": url_for("rise.students")}
+    st = scheduler.state(conn, b)
+    if st["status"] != "saved":
+        text = {"none": "Make the remedial timetable for all semesters of this term.",
+                "built": "Check the timetable, then press Submit for check.",
+                "checked": "All checks passed. Save the timetable."}[st["status"]]
+        return {"title": "Make the timetable" if st["status"] == "none" else "Finish the timetable",
+                "text": text, "button": "Go to Timetable", "url": url_for("rise.timetable")}
+    return {"title": "Mark today's attendance", "text": "Tick who came to each remedial class today.",
+            "button": "Go to Attendance", "url": url_for("rise.attendance_page")}
+
+
+@bp.route("/")
+def home():
+    conn = db.get_db()
+    b = branch()
+    s = S()
+    today = dt.date.today()
+    classes = attendance.classes_on(conn, b, today)
+    sems = sems_present(conn, b)
+    sem = int_arg("sem")
+    sem = sem if sem in sems else None
+    section = request.args.get("section") or None
+    subject = request.args.get("subject") or None
+    pick = [sem] if sem else sems
+    sections, subjects = set(), set()
+    for x in pick:
+        sections |= {r[0] for r in conn.execute("SELECT DISTINCT section FROM students WHERE branch=? AND sem=?", (b, x))}
+        subjects |= {r["name"] for r in selection.subjects(conn, b, x)}
+    if section not in sections:
+        section = None
+    if subject not in subjects:
+        subject = None
+    rows = reports.gather(conn, b, pick, s, section, subject)
+    imp = reports.improvement(rows, s["good_attendance"])
+    stats = reports.stats(rows, imp)
+    charts = reports.charts(rows) if sem else None
+    weakest = reports.weakest_subjects(rows) if sem else None
+    return render_template("home.html", title="Home", step=next_step(conn, b), classes=classes, today=today,
+                           sems=sems, sem=sem, section=section, subject=subject, sections=sorted(sections),
+                           subjects=sorted(subjects), stats=stats, imp=imp, charts=charts, weakest=weakest)
+
+
+@bp.route("/report.xlsx")
+def report_download():
+    conn = db.get_db()
+    b = branch()
+    sems = sems_present(conn, b)
+    sem = int_arg("sem")
+    pick = [sem] if sem in sems else sems
+    buf = excel_export.report_workbook(conn, b, pick, S(), request.args.get("section") or None,
+                                       request.args.get("subject") or None)
+    name = f"RISE report {b} {'Sem ' + str(sem) if sem in sems else 'all sems'}.xlsx"
+    return send_file(buf, mimetype=XLSX, as_attachment=True, download_name=name)
+
+
+# ------------------------------------------------------------------ uploads
+
+def pending_path(b, kind):
+    key = hashlib.sha1(f"{b}|{kind}".encode()).hexdigest()[:16]
+    folder = os.path.join(config.data_dir(), "pending")
+    os.makedirs(folder, exist_ok=True)
+    return os.path.join(folder, f"{key}.json")
+
+
+def load_pending(b, kind):
+    p = pending_path(b, kind)
+    if os.path.exists(p):
+        with open(p, encoding="utf-8") as fh:
+            return json.load(fh)
+    return None
+
+
+def upload_status(conn, b, kind):
+    sems = term_sems()
+    q = ",".join("?" * len(sems))
+    if kind == "marks":
+        rows = conn.execute(f"SELECT sem, COUNT(*) n FROM students WHERE branch=? AND sem IN ({q}) GROUP BY sem",
+                            (b, *sems)).fetchall()
+        return ", ".join(f"Sem {r['sem']}: {r['n']} students" for r in rows)
+    if kind == "faculty":
+        rows = conn.execute(f"SELECT sem, COUNT(DISTINCT teacher) n FROM faculty WHERE branch=? AND sem IN ({q}) "
+                            f"GROUP BY sem", (b, *sems)).fetchall()
+        return ", ".join(f"Sem {r['sem']}: {r['n']} teachers" for r in rows)
+    rows = conn.execute(f"SELECT sem, COUNT(*) n FROM sections WHERE branch=? AND sem IN ({q}) GROUP BY sem",
+                        (b, *sems)).fetchall()
+    return ", ".join(f"Sem {r['sem']}: {r['n']} sections" for r in rows)
+
+
+@bp.route("/uploads")
+def uploads():
+    conn = db.get_db()
+    b = branch()
+    cards = []
+    for kind, info in KINDS.items():
+        cards.append({"kind": kind, **info, "status": upload_status(conn, b, kind), "pending": load_pending(b, kind)})
+    return render_template("uploads.html", title="Uploads", cards=cards)
+
+
+@bp.route("/uploads/<kind>", methods=["POST"])
+def upload(kind):
+    if kind not in KINDS:
+        abort(404)
+    f = request.files.get("file")
+    if not f or not f.filename:
+        flash("Choose an Excel file first.", "warn")
+        return redirect(url_for("rise.uploads"))
+    if not f.filename.lower().endswith((".xlsx", ".xlsm")):
+        flash("RISE reads .xlsx files. Save the file as Excel Workbook (.xlsx) and try again.", "error")
+        return redirect(url_for("rise.uploads"))
+    conn = db.get_db()
+    b = branch()
+    with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
+        f.save(tmp.name)
+        path = tmp.name
+    try:
+        sems = term_sems()
+        if kind == "marks":
+            known = {s: {r[0] for r in conn.execute("SELECT usn FROM students WHERE branch=? AND sem=?", (b, s))}
+                     for s in sems}
+            res = excel_import.read_student_marks(path, sems, term_label(), known)
+        elif kind == "faculty":
+            known = {s: {r["name"] for r in selection.subjects(conn, b, s)} for s in sems}
+            res = excel_import.read_faculty(path, sems, term_label(), known)
+        else:
+            res = excel_import.read_class_timetable(path, sems, term_label())
+    finally:
+        os.unlink(path)
+    res["filename"] = f.filename
+    res["branch"] = b
+    with open(pending_path(b, kind), "w", encoding="utf-8") as fh:
+        json.dump(res, fh)
+    return redirect(url_for("rise.uploads") + f"#card-{kind}")
+
+
+@bp.route("/uploads/<kind>/confirm", methods=["POST"])
+def upload_confirm(kind):
+    b = branch()
+    res = load_pending(b, kind)
+    if not res:
+        return redirect(url_for("rise.uploads"))
+    conn = db.get_db()
+    if res["data"].get("sems"):
+        {"marks": excel_import.save_marks, "faculty": excel_import.save_faculty,
+         "classes": excel_import.save_classes}[kind](conn, b, res["data"])
+        skipped = len(res["errors"])
+        flash(f"{KINDS[kind]['title']} saved." + (f" {skipped} row(s) with errors were left out." if skipped else ""), "ok")
+        if kind != "marks" and scheduler.state(conn, b)["status"] in ("checked", "saved"):
+            scheduler.mark_edited(conn, b)
+            flash("The timetable needs a new check because the teachers' or classes' weeks changed.", "warn")
+    os.unlink(pending_path(b, kind))
+    return redirect(url_for("rise.uploads") + f"#card-{kind}")
+
+
+@bp.route("/uploads/<kind>/cancel", methods=["POST"])
+def upload_cancel(kind):
+    p = pending_path(branch(), kind)
+    if os.path.exists(p):
+        os.unlink(p)
+    return redirect(url_for("rise.uploads") + f"#card-{kind}")
+
+
+@bp.route("/template/<kind>")
+def template_download(kind):
+    if kind not in KINDS:
+        abort(404)
+    path = os.path.join(config.bundle_dir(), "xlsx_templates", KINDS[kind]["file"])
+    return send_file(path, mimetype=XLSX, as_attachment=True, download_name=KINDS[kind]["file"])
+
+
+# ------------------------------------------------------------------ students
+
+@bp.route("/students")
+def students():
+    conn = db.get_db()
+    b = branch()
+    s = S()
+    sems = sems_present(conn, b)
+    tab = request.args.get("tab", "remedial")
+    sem = int_arg("sem")
+    if sem not in sems:
+        sem = sems[0] if sems else None
+    ctx = {"title": "Students", "sems": sems, "sem": sem, "tab": tab}
+    if sem is None:
+        return render_template("students.html", **ctx, subjects=[], subject=None)
+    subs = selection.subjects(conn, b, sem)
+    counts = selection.confirmed_counts(conn, b, [sem])
+    if tab == "faculty":
+        fac = conn.execute("SELECT * FROM faculty WHERE branch=? AND sem=? ORDER BY teacher, subject",
+                           (b, sem)).fetchall()
+        return render_template("students.html", **ctx, subjects=subs, subject=None, faculty=fac, counts=counts)
+    sid = int_arg("subject")
+    subject = next((x for x in subs if x["id"] == sid), subs[0] if subs else None)
+    rule = s["rules"][str(sem)]
+    done = selection.cies_done(conn, b, sem)
+    ctx.update(subjects=subs, subject=subject, counts=counts, rule=rule,
+               rule_text=selection.rule_text(rule["rule"], rule["cutoff"]),
+               warning=selection.rule_warning(rule["rule"], done))
+    if subject is None:
+        return render_template("students.html", **ctx)
+    rows, is_confirmed = selection.pick_list(conn, subject, s)
+    shown = {r["student"]["id"] for r in rows}
+    others = [st for st in selection.students_of_subject(conn, subject) if st["id"] not in shown]
+    conf = selection.confirmed(conn, subject["id"])
+    confirmed_at = max((c["confirmed_at"] for c in conf.values()), default=None)
+    return render_template("students.html", **ctx, rows=rows, is_confirmed=is_confirmed, others=others,
+                           confirmed_at=confirmed_at)
+
+
+def _subject_or_404(conn, subject_id):
+    sub = conn.execute("SELECT * FROM subjects WHERE id=? AND branch=?", (subject_id, branch())).fetchone()
+    if sub is None:
+        abort(404)
+    return sub
+
+
+@bp.route("/students/confirm", methods=["POST"])
+def students_confirm():
+    conn = db.get_db()
+    sub = _subject_or_404(conn, int_arg("subject_id"))
+    ids = [int(x) for x in request.form.getlist("pick")]
+    selection.confirm(conn, sub, S(), ids)
+    conn.execute("DELETE FROM remedial_draft WHERE subject_id=?", (sub["id"],))
+    conn.commit()
+    if scheduler.state(conn, branch())["status"] != "none":
+        scheduler.mark_edited(conn, branch())
+        flash("Remedial list changed: press Make timetable again so the timetable includes it.", "warn")
+    flash(f"Remedial list for {sub['name']} confirmed: {len(ids)} student{'s' if len(ids) != 1 else ''}. "
+          f"Their scores right now are saved as the snapshot for the CIE 3 check.", "ok")
+    return redirect(url_for("rise.students", sem=sub["sem"], subject=sub["id"]))
+
+
+@bp.route("/students/add", methods=["POST"])
+def students_add():
+    conn = db.get_db()
+    sub = _subject_or_404(conn, int_arg("subject_id"))
+    sid = int_arg("student_id")
+    if sid:
+        conn.execute("INSERT OR IGNORE INTO remedial_draft(subject_id, student_id) VALUES (?,?)", (sub["id"], sid))
+        conf = selection.confirmed(conn, sub["id"])
+        if conf:  # list already confirmed: add straight to it, with a snapshot
+            ids = list(conf) + [sid]
+            selection.confirm(conn, sub, S(), ids)
+        conn.commit()
+        flash("Student added. Press Confirm remedial list to save the list.", "ok")
+    return redirect(url_for("rise.students", sem=sub["sem"], subject=sub["id"]))
+
+
+@bp.route("/students/add_subject", methods=["POST"])
+def students_add_subject():
+    conn = db.get_db()
+    sem = int_arg("sem")
+    name = (request.form.get("name") or "").strip()
+    if not name or sem not in term_sems():
+        flash("Type the subject name.", "warn")
+        return back("rise.students")
+    maxes = []
+    for i in (1, 2, 3):
+        try:
+            maxes.append(max(1.0, float(request.form.get(f"max{i}") or 50)))
+        except ValueError:
+            maxes.append(50.0)
+    conn.execute("INSERT OR IGNORE INTO subjects(branch, sem, name, is_elective, max1, max2, max3) "
+                 "VALUES (?,?,?,0,?,?,?)", (branch(), sem, name, *maxes))
+    conn.commit()
+    sid = conn.execute("SELECT id FROM subjects WHERE branch=? AND sem=? AND name=?", (branch(), sem, name)).fetchone()[0]
+    flash(f"Subject {name} added to Sem {sem}. Use + Add student to pick students for it.", "ok")
+    return redirect(url_for("rise.students", sem=sem, subject=sid))
+
+
+# ------------------------------------------------------------------ timetable
+
+def ask_teacher_text(conn, b, u):
+    """A ready message asking the teacher for R periods when the sections are free."""
+    if not u.get("sections"):
+        return ""
+    grids = [r["grid"] for r in conn.execute(
+        f"SELECT grid FROM sections WHERE branch=? AND sem=? AND section IN ({','.join('?' * len(u['sections']))})",
+        (b, u["sem"], *u["sections"]))]
+    free = [i for i in range(config.N_SLOTS) if all(g[i] == "F" for g in grids)]
+    when = ", ".join(config.slot_label(i // config.N_PERIODS, i % config.N_PERIODS) for i in free[:8]) or "none"
+    who = " / ".join(u["teachers"]) or "Teacher"
+    return (f"Dear {who}, for the {u['label']} remedial class (Sem {u['sem']}, sections {', '.join(u['sections'])}) "
+            f"I could not find a free period. The sections are free at: {when}. Could you mark one of these "
+            f"as R (free for remedial) in your timetable?")
+
+
+@bp.route("/timetable")
+def timetable():
+    conn = db.get_db()
+    b = branch()
+    s = S()
+    sems = sems_present(conn, b)
+    st = scheduler.state(conn, b)
+    all_sessions = scheduler.sessions(conn, b)
+    tab_sems = [x for x in sems if any(se["sem"] == x for se in all_sessions)
+                or any(u["sem"] == x for u in st["unplaced"]) or any(d["sem"] == x for d in st["direct"])]
+    sem = int_arg("sem")
+    if sem not in tab_sems:
+        sem = tab_sems[0] if tab_sems else None
+    clash = scheduler.clashes(conn, b) if all_sessions else {}
+    grid = {}
+    for se in all_sessions:
+        if se["sem"] == sem:
+            grid.setdefault((se["day"], se["period"]), []).append(se)
+    # sessions per week panel: one line per subject with a confirmed list
+    q = ",".join("?" * len(sems)) or "NULL"
+    panel = []
+    for r in conn.execute(f"SELECT s.id, s.name, s.sem, COUNT(*) n FROM remedial r JOIN subjects s ON s.id=r.subject_id "
+                          f"WHERE s.branch=? AND s.sem IN ({q}) GROUP BY s.id ORDER BY s.sem, s.name", (b, *sems)):
+        auto = 2 if r["n"] >= s["two_sessions_from"] else 1
+        cur = st["overrides"].get(str(r["id"]), auto)
+        panel.append({"id": r["id"], "name": r["name"], "sem": r["sem"], "n": r["n"], "count": cur, "auto": auto})
+    rooms = sorted({x["classroom"] for x in conn.execute("SELECT classroom FROM sections WHERE branch=?", (b,))})
+    unplaced = [dict(u, index=i, ask=ask_teacher_text(conn, b, u)) for i, u in enumerate(st["unplaced"])]
+    has_attendance = conn.execute("SELECT 1 FROM attendance a JOIN sessions se ON se.id=a.session_id "
+                                  "WHERE se.branch=? LIMIT 1", (b,)).fetchone() is not None
+    return render_template("timetable.html", title="Timetable", st=st, sems=sems, tab_sems=tab_sems, sem=sem,
+                           grid=grid, clash=clash, panel=panel, rooms=rooms, unplaced=unplaced,
+                           direct=st["direct"], n_sessions=len(all_sessions), has_attendance=has_attendance,
+                           sem_sessions=[se for se in all_sessions if se["sem"] == sem])
+
+
+def _rebuild(overrides=None):
+    conn = db.get_db()
+    b = branch()
+    sems = sems_present(conn, b)
+    if overrides is None:
+        overrides = scheduler.state(conn, b)["overrides"]
+    if not sems:
+        flash("Upload the student marks first.", "warn")
+        return
+    res = scheduler.build(conn, b, sems, S(), overrides)
+    if res["groups"] == 0 and res["direct"] == 0 and res["unplaced"] == 0:
+        flash("No confirmed remedial lists yet. Confirm them on the Students page first.", "warn")
+        return
+    flash(f"Timetable made for Sem {', '.join(map(str, sems))}: {res['placed']} classes placed, "
+          f"{res['unplaced']} couldn't be placed, {res['direct']} for the teacher to handle directly.",
+          "ok" if not res["unplaced"] else "warn")
+
+
+@bp.route("/timetable/make", methods=["POST"])
+def timetable_make():
+    _rebuild()
+    return redirect(url_for("rise.timetable"))
+
+
+@bp.route("/timetable/reschedule", methods=["POST"])
+def timetable_reschedule():
+    overrides = {}
+    for k, v in request.form.items():
+        if k.startswith("n_"):
+            try:
+                overrides[k[2:]] = min(2, max(1, int(v)))
+            except ValueError:
+                pass
+    _rebuild(overrides)
+    return redirect(url_for("rise.timetable", sem=int_arg("sem")))
+
+
+@bp.route("/timetable/move", methods=["POST"])
+def timetable_move():
+    conn = db.get_db()
+    day, period = int_arg("day", 0), int_arg("period", 0)
+    if not (0 <= day < config.N_DAYS and 0 <= period < config.N_PERIODS):
+        abort(400)
+    room = (request.form.get("room") or "").strip() or "Room to be fixed"
+    scheduler.move_session(conn, branch(), int_arg("session_id"), day, period, room)
+    flash("Class moved. Press Submit for check again.", "ok")
+    return redirect(url_for("rise.timetable", sem=int_arg("sem")))
+
+
+@bp.route("/timetable/place", methods=["POST"])
+def timetable_place():
+    conn = db.get_db()
+    day, period = int_arg("day", 0), int_arg("period", 0)
+    room = (request.form.get("room") or "").strip() or "Room to be fixed"
+    if scheduler.place_unplaced(conn, branch(), int_arg("index", -1), day, period, room):
+        flash("Class placed by hand. Red means it clashes; Submit for check shows what is wrong.", "ok")
+    return redirect(url_for("rise.timetable", sem=int_arg("sem")))
+
+
+@bp.route("/timetable/reduce", methods=["POST"])
+def timetable_reduce():
+    conn = db.get_db()
+    st = scheduler.state(conn, branch())
+    i = int_arg("index", -1)
+    if 0 <= i < len(st["unplaced"]):
+        ov = dict(st["overrides"])
+        ov[str(st["unplaced"][i]["subject_id"])] = 1
+        _rebuild(ov)
+    return redirect(url_for("rise.timetable", sem=int_arg("sem")))
+
+
+@bp.route("/timetable/direct", methods=["POST"])
+def timetable_direct():
+    scheduler.move_to_direct(db.get_db(), branch(), int_arg("index", -1))
+    flash("Moved to Teacher to handle directly.", "ok")
+    return redirect(url_for("rise.timetable", sem=int_arg("sem")))
+
+
+@bp.route("/timetable/check", methods=["POST"])
+def timetable_check():
+    conn = db.get_db()
+    ok, _ = scheduler.run_check(conn, branch(), sems_present(conn, branch()))
+    flash("All checks passed. You can save the timetable now." if ok else
+          "Some checks failed. Fix the red items, then Submit for check again.", "ok" if ok else "error")
+    return redirect(url_for("rise.timetable", sem=int_arg("sem")) + "#check")
+
+
+@bp.route("/timetable/save", methods=["POST"])
+def timetable_save():
+    if scheduler.save(db.get_db(), branch()):
+        flash("Timetable saved. Attendance can be marked from today.", "ok")
+    else:
+        flash("Submit for check first. Save works only after every check is green.", "error")
+    return redirect(url_for("rise.timetable", sem=int_arg("sem")))
+
+
+@bp.route("/timetable/all.xlsx")
+def timetable_all():
+    conn = db.get_db()
+    b = branch()
+    buf = excel_export.timetable_workbook(conn, b, sems_present(conn, b))
+    return send_file(buf, mimetype=XLSX, as_attachment=True, download_name=f"RISE timetable {b} all sems.xlsx")
+
+
+@bp.route("/timetable/sem/<int:sem>.xlsx")
+def timetable_sem(sem):
+    buf = excel_export.timetable_workbook(db.get_db(), branch(), [sem])
+    return send_file(buf, mimetype=XLSX, as_attachment=True, download_name=f"RISE timetable {branch()} Sem {sem}.xlsx")
+
+
+@bp.route("/timetable/lists/<int:sem>.xlsx")
+def timetable_lists(sem):
+    buf = excel_export.student_lists_workbook(db.get_db(), branch(), sem)
+    return send_file(buf, mimetype=XLSX, as_attachment=True,
+                     download_name=f"RISE student lists {branch()} Sem {sem}.xlsx")
+
+
+# ------------------------------------------------------------------ attendance
+
+@bp.route("/attendance")
+def attendance_page():
+    conn = db.get_db()
+    b = branch()
+    s = S()
+    day = attendance.parse_date(request.args.get("date"))
+    classes = attendance.classes_on(conn, b, day)
+    _, per_student = attendance.percentages(conn, b, s["start_date"])
+    before_start = bool(s["start_date"]) and day.isoformat() < s["start_date"]
+    return render_template("attendance.html", title="Attendance", day=day, classes=classes,
+                           per_student={k: attendance.pct(v) for k, v in per_student.items()},
+                           saved=attendance.timetable_saved(conn, b), before_start=before_start,
+                           today=dt.date.today())
+
+
+@bp.route("/attendance/save", methods=["POST"])
+def attendance_save():
+    conn = db.get_db()
+    day = attendance.parse_date(request.form.get("date"))
+    sid = int_arg("session_id")
+    se = conn.execute("SELECT * FROM sessions WHERE id=? AND branch=?", (sid, branch())).fetchone()
+    if se is None:
+        abort(404)
+    all_ids = json.loads(se["students"])
+    present = {int(x) for x in request.form.getlist("present")}
+    attendance.save(conn, sid, day, present, all_ids)
+    flash(f"Attendance saved: {len(present & set(all_ids))} of {len(all_ids)} present.", "ok")
+    return redirect(url_for("rise.attendance_page", date=day.isoformat()) + f"#class-{sid}")
+
+
+@bp.route("/attendance/status", methods=["POST"])
+def attendance_status():
+    conn = db.get_db()
+    day = attendance.parse_date(request.form.get("date"))
+    status = request.form.get("status")
+    if status not in ("cancelled", "holiday", "open"):
+        abort(400)
+    if request.form.get("all"):
+        ids = [c["id"] for c in attendance.classes_on(conn, branch(), day)]
+    else:
+        ids = [int_arg("session_id")]
+    attendance.set_status(conn, ids, day, status)
+    flash({"cancelled": "Class marked as cancelled.", "holiday": "Marked as holiday: no classes counted.",
+           "open": "Class is back on."}[status], "ok")
+    return redirect(url_for("rise.attendance_page", date=day.isoformat()))
+
+
+# ------------------------------------------------------------------ settings
+
+@bp.route("/settings")
+def settings_page():
+    conn = db.get_db()
+    b = branch()
+    s = S()
+    warnings = {}
+    for sem in config.term_sems(s["term"]):
+        warnings[sem] = selection.rule_warning(s["rules"][str(sem)]["rule"], selection.cies_done(conn, b, sem))
+    other = config.term_sems("even" if s["term"] == "odd" else "odd")
+    old_data = [x for x in db.sems_with_data(conn) if x in other]
+    return render_template("settings.html", title="Settings", warnings=warnings, old_data=old_data,
+                           data_dir=config.data_dir())
+
+
+@bp.route("/settings", methods=["POST"])
+def settings_save():
+    s = S()
+    conn = db.get_db()
+    rules = s["rules"]
+    for sem in range(1, 9):
+        r = request.form.get(f"rule_{sem}")
+        c = request.form.get(f"cutoff_{sem}")
+        if r in config.RULES:
+            rules[str(sem)]["rule"] = r
+        try:
+            if c is not None:
+                rules[str(sem)]["cutoff"] = min(100.0, max(0.0, float(c)))
+        except ValueError:
+            pass
+    db.set_setting("rules", rules, conn)
+
+    def number(name, lo, hi, default):
+        try:
+            return min(hi, max(lo, int(request.form.get(name))))
+        except (TypeError, ValueError):
+            return default
+    min_size = number("min_size", 1, 100, s["min_size"])
+    max_size = number("max_size", 2, 200, s["max_size"])
+    if max_size < min_size:
+        max_size = min_size
+    db.set_setting("min_size", min_size, conn)
+    db.set_setting("max_size", max_size, conn)
+    db.set_setting("two_sessions_from", number("two_sessions_from", 1, 500, s["two_sessions_from"]), conn)
+    db.set_setting("good_attendance", number("good_attendance", 1, 100, s["good_attendance"]), conn)
+    start = request.form.get("start_date", "")
+    if start:
+        try:
+            dt.date.fromisoformat(start)
+        except ValueError:
+            start = s["start_date"]
+    db.set_setting("start_date", start, conn)
+    flash("Settings saved.", "ok")
+    return redirect(url_for("rise.settings_page"))
+
+
+@bp.route("/settings/term", methods=["POST"])
+def settings_term():
+    term = request.form.get("term")
+    if term not in ("odd", "even"):
+        abort(400)
+    s = S()
+    conn = db.get_db()
+    action = request.form.get("action")
+    if term == s["term"]:
+        return redirect(url_for("rise.settings_page"))
+    if action is None:
+        old = [x for x in db.sems_with_data(conn) if x in config.term_sems(s["term"])]
+        return render_template("confirm_term.html", title="Settings", term=term, old=old)
+    if action == "delete":
+        db.delete_sems(config.term_sems(s["term"]), conn)
+    db.set_setting("term", term, conn)
+    flash(f"Current term is now {'Odd' if term == 'odd' else 'Even'}."
+          + (" Last term's data was deleted." if action == "delete" else " Last term's data was kept."), "ok")
+    return redirect(url_for("rise.settings_page"))
+
+
+@bp.route("/settings/branch", methods=["POST"])
+def settings_branch():
+    name = " ".join((request.form.get("name") or "").split())
+    s = S()
+    if name and name not in s["branches"]:
+        db.set_setting("branches", s["branches"] + [name])
+        flash(f"Branch {name} added. Pick it in the branch switch at the top.", "ok")
+    return redirect(url_for("rise.settings_page"))
+
+
+@bp.route("/settings/delete_old", methods=["POST"])
+def settings_delete_old():
+    if request.form.get("confirm") != "DELETE":
+        flash("Type DELETE in the box to confirm.", "error")
+        return redirect(url_for("rise.settings_page"))
+    s = S()
+    other = config.term_sems("even" if s["term"] == "odd" else "odd")
+    db.delete_sems(other)
+    flash(f"Deleted all data for Sem {', '.join(map(str, other))}.", "ok")
+    return redirect(url_for("rise.settings_page"))
+
+
+@bp.route("/backup")
+def backup():
+    conn = db.get_db()
+    fd, path = tempfile.mkstemp(suffix=".rise")
+    os.close(fd)
+    out = sqlite3.connect(path)
+    conn.backup(out)
+    out.close()
+    with open(path, "rb") as fh:
+        data = fh.read()
+    os.unlink(path)
+    import io
+    stamp = dt.datetime.now().strftime("%Y-%m-%d_%H%M")
+    return send_file(io.BytesIO(data), mimetype="application/octet-stream", as_attachment=True,
+                     download_name=f"RISE_backup_{stamp}.rise")
+
+
+@bp.route("/restore", methods=["POST"])
+def restore():
+    f = request.files.get("file")
+    if not f or not f.filename:
+        flash("Choose a RISE backup file first.", "warn")
+        return redirect(url_for("rise.settings_page"))
+    fd, path = tempfile.mkstemp(suffix=".rise")
+    os.close(fd)
+    f.save(path)
+    try:
+        if not db.is_rise_backup(path):
+            flash("That file is not a RISE backup. Nothing was changed.", "error")
+            return redirect(url_for("rise.settings_page"))
+        src = sqlite3.connect(path)
+        src.backup(db.get_db())
+        src.close()
+        db.init_db()
+    finally:
+        os.unlink(path)
+    flash("Backup restored. Everything is back as it was when the backup was made.", "ok")
+    return redirect(url_for("rise.settings_page"))
+
+
+@bp.route("/demo/reset", methods=["POST"])
+def demo_reset():
+    if not config.demo_mode():
+        abort(404)
+    from . import demo
+    demo.reset()
+    flash("Demo data reset to the start.", "ok")
+    return redirect(url_for("rise.home"))

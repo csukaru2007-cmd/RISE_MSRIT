@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+{% block body %}
+<section class="card" aria-label="Build" style="flex-direction:row;flex-wrap:wrap;align-items:center;gap:20px">
+  <div class="stack">
+    <form method="post" action="{{ url_for('rise.timetable_make') }}" data-busy="#progress">
+      <button class="btn btn-yellow press" type="submit">{{ 'Make timetable again' if st.status != 'none' else 'Make timetable' }}</button>
+    </form>
+    {% if n_sessions %}<a class="btn btn-second press" href="{{ url_for('rise.timetable_all') }}">Download all (Excel)</a>{% endif %}
+  </div>
+  <div class="stack" id="progress" style="flex:1 1 320px;gap:6px">
+    <div class="actions" style="gap:8px"><span class="spinner" aria-hidden="true"></span>
+      <span class="progress" data-busy-text>
+      {% if st.status == 'none' %}Builds the remedial timetable for every semester of this term ({{ sems|join(', ') if sems else 'no data yet' }}) at once.
+      {% else %}Made {{ st.built_at|nice_time }} · {{ n_sessions }} class{{ 'es' if n_sessions != 1 }} placed · {{ unplaced|length }} couldn’t place · {{ direct|length }} for the teacher directly{% endif %}
+      </span></div>
+    <div class="actions" style="gap:8px">
+      {% if st.status == 'saved' %}<span class="pill ok">Saved {{ st.saved_at|nice_time }}</span>
+      {% elif st.status == 'checked' %}<span class="pill ok">Checked · ready to save</span>
+      {% elif st.status == 'built' %}<span class="pill warn">Not checked yet</span>{% endif %}
+      {% if has_attendance and st.status != 'none' %}<span class="muted">Making it again clears the attendance marked so far.</span>{% endif %}
+    </div>
+    <p class="muted">Classes go only in a teacher’s R period when all the students’ sections are free. Click a class to move it or change its room.</p>
+  </div>
+</section>
+
+{% if tab_sems %}
+<nav class="tabs" role="tablist" aria-label="Semester">
+  {% for s in tab_sems %}<a role="tab" href="{{ url_for('rise.timetable', sem=s) }}" aria-selected="{{ 'true' if s == sem else 'false' }}">Sem {{ s }}</a>{% endfor %}
+</nav>
+
+<section class="card" aria-label="Sem {{ sem }} timetable">
+  <div class="card-head"><h2>Sem {{ sem }} · remedial week</h2><span class="muted">{{ sem_sessions|length }} class{{ 'es' if sem_sessions|length != 1 }}</span></div>
+  <div class="table-wrap">
+  <table class="tt">
+    <thead><tr><th class="day">Day</th>{% for p in config.PERIODS %}<th>{{ p[0] }}<br><span style="font-weight:600">{{ p[1] }}</span></th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for d in range(6) %}
+      <tr><th class="day" scope="row">{{ config.DAY_SHORT[d] }}</th>
+      {% for p in range(8) %}
+        <td>
+        {% for s in grid.get((d, p), []) %}
+          {% set probs = clash.get(s.id, []) %}
+          <button type="button" class="slot press {{ 'clash' if probs }}" data-open="dlg-move"
+            data-fillsession_id="{{ s.id }}" data-fillday="{{ d }}" data-fillperiod="{{ p }}" data-fillroom="{{ s.room }}"
+            data-filllabel="{{ s.group_label }} · {{ s.teacher }}" data-fillproblems="{{ probs|join('; ') if probs else 'No clash.' }}">
+            <b>{{ s.group_label }}</b>{{ s.teacher }}<br>{{ s.room }} · {{ s.students|length }} st · Sec {{ s.sections|join(', ') }}
+            {% if probs %}<div class="clash-text">Clash: {{ probs[0] }}</div>{% endif %}
+          </button>
+        {% else %}<div class="slot-empty"></div>{% endfor %}
+        </td>
+      {% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section class="card" aria-label="Sessions per week">
+  <h2>Sessions per week</h2>
+  <p class="muted">1 or 2 classes a week per subject. Change them, then Reschedule.</p>
+  <form method="post" action="{{ url_for('rise.timetable_reschedule') }}" data-busy="#progress" class="stack" style="gap:0">
+    <div class="sess-grid">
+    <input type="hidden" name="sem" value="{{ sem }}">
+    {% for x in panel if x.sem == sem %}
+    <div class="sess-item">
+      <div><div style="font-weight:800">{{ x.name }}</div><div class="muted">{{ x.n }} students{% if x.count != x.auto %} · changed by hand{% endif %}</div></div>
+      <div class="actions" style="gap:8px" data-stepper>
+        <input type="hidden" name="n_{{ x.id }}" value="{{ x.count }}">
+        <button type="button" class="stepper press" data-step="-1" aria-label="Fewer sessions for {{ x.name }}">−</button>
+        <span class="big" data-value style="min-width:20px;text-align:center">{{ x.count }}</span>
+        <button type="button" class="stepper press" data-step="1" aria-label="More sessions for {{ x.name }}">+</button>
+      </div>
+    </div>
+    {% else %}<div class="empty">No confirmed lists in Sem {{ sem }}.</div>{% endfor %}
+    </div>
+    {% for y in panel if y.sem != sem %}<input type="hidden" name="n_{{ y.id }}" value="{{ y.count }}">{% endfor %}
+    <div style="padding-top:14px"><button class="btn btn-blue press" type="submit">Reschedule</button></div>
+  </form>
+</section>
+
+{% set sem_unplaced = unplaced|selectattr('sem', 'equalto', sem)|list %}
+{% if sem_unplaced %}
+<section class="card" aria-label="Couldn't place">
+  <div class="card-head"><h2>Couldn’t place</h2><span class="pill bad">{{ sem_unplaced|length }}</span></div>
+  {% for u in sem_unplaced %}
+  <div class="unplaced">
+    <div><b>{{ u.label }}</b>{% if u.want > 1 %} · session {{ u.session }} of {{ u.want }}{% endif %}<div class="muted" style="color:var(--red)">{{ u.why }}</div></div>
+    <div class="actions">
+      {% if u.group_key %}
+      <button type="button" class="btn btn-blue btn-small press" data-open="dlg-place" data-fillindex="{{ u.index }}" data-filllabel="{{ u.label }}" data-fillroom="">Pick a slot</button>
+      <button type="button" class="btn btn-second btn-small press" data-open="dlg-ask-{{ u.index }}">Ask teacher for R periods</button>
+      {% if u.want > 1 %}<form method="post" action="{{ url_for('rise.timetable_reduce') }}"><input type="hidden" name="index" value="{{ u.index }}"><input type="hidden" name="sem" value="{{ sem }}"><button class="btn btn-second btn-small press" type="submit">Reduce to 1</button></form>{% endif %}
+      {% endif %}
+      <form method="post" action="{{ url_for('rise.timetable_direct') }}"><input type="hidden" name="index" value="{{ u.index }}"><input type="hidden" name="sem" value="{{ sem }}"><button class="btn btn-second btn-small press" type="submit">Give to teacher directly</button></form>
+    </div>
+  </div>
+  {% if u.ask %}
+  <dialog id="dlg-ask-{{ u.index }}">
+    <div class="stack">
+      <h2>Message for the teacher</h2>
+      <textarea class="ask" id="ask-{{ u.index }}" readonly>{{ u.ask }}</textarea>
+      <div class="actions end"><button type="button" class="btn btn-second" data-close>Close</button><button type="button" class="btn btn-blue" data-copy="ask-{{ u.index }}">Copy</button></div>
+      <p class="muted">After the teacher marks new R periods, upload the faculty file again and press Make timetable.</p>
+    </div>
+  </dialog>
+  {% endif %}
+  {% endfor %}
+</section>
+{% endif %}
+
+<section class="card" aria-label="Teacher to handle directly">
+  <div class="card-head"><h2>Teacher to handle directly</h2><span class="muted">Too few students for a class</span></div>
+  {% set sem_direct = direct|selectattr('sem', 'equalto', sem)|list %}
+  <div class="table-wrap"><table class="t">
+    <thead><tr><th>Subject</th><th>Teacher</th><th>Students</th><th>Why</th></tr></thead>
+    <tbody>
+    {% for d in sem_direct %}<tr><td><b>{{ d.subject }}</b></td><td>{{ d.teacher }}</td><td>{{ d.students }}</td><td style="white-space:normal">{{ d.why }}</td></tr>
+    {% else %}<tr><td colspan="4">None in Sem {{ sem }}.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+
+<section class="card" id="check" aria-label="Check and save">
+  <div class="card-head"><h2>Check and save</h2>
+    <form method="post" action="{{ url_for('rise.timetable_check') }}"><input type="hidden" name="sem" value="{{ sem }}"><button class="btn btn-blue press" type="submit">Submit for check</button></form>
+  </div>
+  {% if st.check %}
+  <ul class="check-list">
+    {% for c in st.check %}<li class="{{ 'ok' if c.ok else 'bad' }}"><span class="tick" aria-hidden="true">{{ '✓' if c.ok else '✕' }}</span>{{ c.text }}</li>{% endfor %}
+  </ul>
+  {% if st.status in ['checked', 'saved'] %}<p class="pill ok" style="align-self:flex-start">All timetables checked and perfect</p>{% endif %}
+  {% else %}
+  <p class="muted">Checks every semester: no teacher or student booked twice, every class in an R period with its sections free, no room used twice, every subject has its sessions, and the direct list is complete.</p>
+  {% endif %}
+  <div class="actions" style="justify-content:space-between">
+    <div class="actions">
+      <a class="btn btn-second press" href="{{ url_for('rise.timetable_lists', sem=sem) }}">Student lists (Excel)</a>
+      <a class="btn btn-second press" href="{{ url_for('rise.timetable_sem', sem=sem) }}">Download Sem {{ sem }} timetable (Excel)</a>
+    </div>
+    <form method="post" action="{{ url_for('rise.timetable_save') }}"><input type="hidden" name="sem" value="{{ sem }}">
+      <button class="btn btn-yellow press" type="submit" {% if st.status not in ['checked', 'saved'] %}disabled title="Submit for check first"{% endif %}>{{ 'Saved' if st.status == 'saved' else 'Save timetable' }}</button></form>
+  </div>
+  <p class="muted">Student lists: one file with sheets by subject, by teacher, by section, the whole semester and each student.</p>
+</section>
+
+<dialog id="dlg-move" aria-labelledby="move-title">
+  <form method="post" action="{{ url_for('rise.timetable_move') }}" class="stack">
+    <h2 id="move-title">Move class</h2>
+    <p style="font-weight:800" data-text="label"></p>
+    <p class="muted" data-text="problems"></p>
+    <input type="hidden" name="session_id"><input type="hidden" name="sem" value="{{ sem }}">
+    <div class="actions">
+      <label class="field">Day<select class="select" name="day">{% for d in config.DAYS %}<option value="{{ loop.index0 }}">{{ d }}</option>{% endfor %}</select></label>
+      <label class="field">Period<select class="select" name="period">{% for p in config.PERIODS %}<option value="{{ loop.index0 }}">{{ p[0] }} · {{ p[1] }}</option>{% endfor %}</select></label>
+    </div>
+    <label class="field">Room<input class="input" name="room" list="rooms"></label>
+    <div class="actions end"><button type="button" class="btn btn-second" data-close>Cancel</button><button class="btn btn-blue" type="submit">Save change</button></div>
+  </form>
+</dialog>
+<dialog id="dlg-place" aria-labelledby="place-title">
+  <form method="post" action="{{ url_for('rise.timetable_place') }}" class="stack">
+    <h2 id="place-title">Pick a slot</h2>
+    <p style="font-weight:800" data-text="label"></p>
+    <input type="hidden" name="index"><input type="hidden" name="sem" value="{{ sem }}">
+    <div class="actions">
+      <label class="field">Day<select class="select" name="day">{% for d in config.DAYS %}<option value="{{ loop.index0 }}">{{ d }}</option>{% endfor %}</select></label>
+      <label class="field">Period<select class="select" name="period">{% for p in config.PERIODS %}<option value="{{ loop.index0 }}">{{ p[0] }} · {{ p[1] }}</option>{% endfor %}</select></label>
+    </div>
+    <label class="field">Room<input class="input" name="room" list="rooms"></label>
+    <p class="muted">If this slot clashes, the class turns red and the check shows why.</p>
+    <div class="actions end"><button type="button" class="btn btn-second" data-close>Cancel</button><button class="btn btn-blue" type="submit">Place class</button></div>
+  </form>
+</dialog>
+<datalist id="rooms">{% for r in rooms %}<option value="{{ r }}">{% endfor %}</datalist>
+{% elif st.status != 'none' %}
+<div class="empty">Nothing to place yet. Confirm remedial lists on the Students page, then Make timetable.</div>
+{% endif %}
+{% endblock %}

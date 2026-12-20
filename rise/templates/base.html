@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }} · RISE</title>
+<link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/rise.css') }}?v={{ version }}">
+</head>
+<body>
+{% if demo %}
+<div class="demo-banner" role="note">
+  <span>Demo · every name and mark here is made up. Try anything: you can reset it.</span>
+  <form method="post" action="{{ url_for('rise.demo_reset') }}"><button type="submit">Reset demo</button></form>
+</div>
+{% endif %}
+<header class="topbar">
+  <div class="topbar-in">
+    <a class="brand" href="{{ url_for('rise.home') }}">
+      <img src="{{ url_for('static', filename='img/rit_logo.png') }}" alt="Ramaiah Institute of Technology logo">
+      <span class="brand-text"><span class="brand-name">RISE</span><span class="brand-sub">Remedial Classes · RIT</span></span>
+    </a>
+    <nav class="nav" aria-label="Main">
+      {% for ep, label in [('rise.home','Home'),('rise.uploads','Uploads'),('rise.students','Students'),('rise.timetable','Timetable'),('rise.attendance_page','Attendance')] %}
+      <a class="press" href="{{ url_for(ep) }}" {% if endpoint == ep %}aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+    <a class="gear press" href="{{ url_for('rise.settings_page') }}" aria-label="Settings" title="Settings" {% if endpoint.startswith('rise.settings') %}aria-current="page"{% endif %}>
+      <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg>
+    </a>
+  </div>
+</header>
+<main class="page">
+  <div class="subhead">
+    <div class="stack" style="gap:4px">
+      <h1>{{ title }}</h1>
+      {% block subtitle %}{% endblock %}
+    </div>
+    <div class="subhead-right">
+      <form method="post" action="{{ url_for('rise.set_branch') }}" class="seg" role="group" aria-label="Branch">
+        {% for b in branches %}
+        <button type="submit" name="branch" value="{{ b }}" aria-pressed="{{ 'true' if b == branch else 'false' }}">{{ b }}</button>
+        {% endfor %}
+      </form>
+      <span class="pill">{{ term_label }}</span>
+    </div>
+  </div>
+  {% with msgs = get_flashed_messages(with_categories=true) %}
+  {% for cat, msg in msgs %}<div class="flash {{ cat if cat in ['ok','warn','error'] else 'ok' }}" role="status">{{ msg }}</div>{% endfor %}
+  {% endwith %}
+  {% block body %}{% endblock %}
+</main>
+<footer class="foot">RISE {{ version }} · Remedial Classes · Ramaiah Institute of Technology</footer>
+<script src="{{ url_for('static', filename='js/rise.js') }}?v={{ version }}"></script>
+</body>
+</html>

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block subtitle %}<p class="muted">Upload the three Excel files for {{ branch }}. Nothing is saved until you press Confirm and save.</p>{% endblock %}
+{% block body %}
+<section class="grid-cards" aria-label="Upload files">
+  {% for c in cards %}
+  <div class="card" id="card-{{ c.kind }}">
+    <h2>{{ c.title }}</h2>
+    <p class="muted">{{ c.hint }}</p>
+    <a class="btn btn-second press" href="{{ url_for('rise.template_download', kind=c.kind) }}">Download template</a>
+    <form method="post" action="{{ url_for('rise.upload', kind=c.kind) }}" enctype="multipart/form-data">
+      <label class="drop">
+        <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"></path><path d="M7 9l5-5 5 5"></path><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"></path></svg>
+        <span class="drop-title" style="font-weight:800">Drop Excel file here</span>
+        <span class="muted">or click to browse (.xlsx)</span>
+        <input type="file" name="file" accept=".xlsx,.xlsm" aria-label="Choose the {{ c.title|lower }} file">
+      </label>
+      <noscript><button class="btn btn-blue" type="submit">Check file</button></noscript>
+    </form>
+    {% if c.pending %}
+      <div class="status warn">Checked · {{ c.pending.filename }} · not saved yet</div>
+    {% elif c.status %}
+      <div class="status ok">Saved · {{ c.status }}</div>
+    {% else %}
+      <div class="status">Not uploaded yet</div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</section>
+
+{% for c in cards if c.pending %}
+{% set p = c.pending %}
+<section class="card" aria-label="{{ c.title }} check result">
+  <div class="card-head">
+    <h2>{{ c.title }}: check before saving</h2>
+    {% if p.errors %}<span class="pill bad">{{ p.errors|length }} error{{ 's' if p.errors|length != 1 }}{% if p.notes %} · {{ p.notes|length }} note{{ 's' if p.notes|length != 1 }}{% endif %}</span>
+    {% else %}<span class="pill ok">No errors{% if p.notes %} · {{ p.notes|length }} note{{ 's' if p.notes|length != 1 }}{% endif %}</span>{% endif %}
+  </div>
+  {% if p.summary %}<div class="actions">{% for s in p.summary %}<span class="pill">{{ s }}</span>{% endfor %}</div>{% endif %}
+  <p class="muted">Nothing is saved yet. {% if p.errors %}Fix the errors in Excel and upload again, or save only the rows that are correct.{% else %}Everything looks right.{% endif %}
+    {% if c.kind != 'marks' %}Saving replaces this file's old rows for the semesters inside it.{% else %}Saving adds new students and updates the marks of students already here (matched by USN).{% endif %}</p>
+  {% if p.errors or p.notes %}
+  <div class="table-wrap"><table class="t">
+    <thead><tr><th>Sheet</th><th>Row</th><th>Column</th><th>Problem</th></tr></thead>
+    <tbody>
+      {% for e in p.errors[:200] %}<tr class="bad"><td>{{ e.sheet }}</td><td>{{ e.row }}</td><td>{{ e.column }}</td><td>{{ e.problem }}</td></tr>{% endfor %}
+      {% if p.errors|length > 200 %}<tr class="bad"><td colspan="4">…and {{ p.errors|length - 200 }} more errors.</td></tr>{% endif %}
+      {% for n in p.notes %}<tr><td colspan="3">Note</td><td style="white-space:normal">{{ n }}</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+  <div class="actions end">
+    <form method="post" action="{{ url_for('rise.upload_cancel', kind=c.kind) }}"><button class="btn btn-second press" type="submit">Cancel</button></form>
+    <form method="post" action="{{ url_for('rise.upload_confirm', kind=c.kind) }}"><button class="btn btn-yellow press" type="submit" {% if not p.data.sems %}disabled{% endif %}>Confirm and save</button></form>
+  </div>
+</section>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block body %}
+<section class="card" aria-label="Switch term">
+  <h2>Switch to the {{ 'Odd' if term == 'odd' else 'Even' }} term?</h2>
+  {% if old %}
+  <p>Last term's data is still here: <b>Sem {{ old|join(', ') }}</b>. Do you want to delete it now? Download a backup first if you may need it.</p>
+  {% else %}
+  <p>There is no data from last term to delete.</p>
+  {% endif %}
+  <div class="actions">
+    <a class="btn btn-second press" href="{{ url_for('rise.settings_page') }}">Cancel</a>
+    <a class="btn btn-second press" href="{{ url_for('rise.backup') }}">Download backup</a>
+    <form method="post" action="{{ url_for('rise.settings_term') }}"><input type="hidden" name="term" value="{{ term }}"><input type="hidden" name="action" value="keep"><button class="btn btn-blue press" type="submit">Switch and keep last term's data</button></form>
+    {% if old %}<form method="post" action="{{ url_for('rise.settings_term') }}"><input type="hidden" name="term" value="{{ term }}"><input type="hidden" name="action" value="delete"><button class="btn btn-danger press" type="submit">Switch and delete last term's data</button></form>{% endif %}
+  </div>
+</section>
+{% endblock %}
