@@ -226,3 +226,13 @@ dialog.wide { max-width: 860px; }
 .add-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; max-height: 52vh; overflow-y: auto; padding: 2px; }
 .add-list .att-item[hidden] { display: none; }
 .add-list .att-item:has(input:checked) { background: #e4eeff; border-color: var(--blue); }
+
+.new-student { border-top: 2px dashed var(--line); padding-top: 16px; margin-top: 4px; }
+.new-student h3 { font-size: 17px; }
+.fac-cell { width: 38px; height: 28px; border-radius: 8px; border: 2px solid transparent; font: 800 12px "Nunito", sans-serif; cursor: pointer; }
+.fac-cell.vE { background: #fde2e2; color: #b42323; }
+.fac-cell.vF { background: #eef4ff; color: #4a5f86; }
+.fac-cell.vR { background: #dff5e8; color: #17663f; }
+.fac-cell.changed { border-color: var(--navy); }
+.fac-form + .fac-form { border-top: 2px solid var(--row); padding-top: 12px; }
+.fac-save[hidden] { display: none; }

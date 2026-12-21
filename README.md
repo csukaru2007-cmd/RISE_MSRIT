@@ -110,9 +110,10 @@ There is **no login and no password**: RISE runs only on the coordinator's own l
 Three cards (Student marks, Faculty, Class timetable). Each has *Download template*, a drop box and a status line. After a file is dropped, a check table lists every problem **before anything is saved**, with *Cancel* and *Confirm and save*.
 
 ### Students
-- Two tabs: **Remedial students** and **Faculty preview** (each teacher's E/F/R week).
+- Two tabs: **Remedial students** and **Faculty preview** (each teacher's E/F/R week). In Faculty preview, tap a period to change it (E → F → R), then **Save changes**; E / F can be copied to the same teacher's other rows.
 - Semester and subject pickers, the rule chip, a yellow warning when the chosen CIE hasn't happened yet.
 - “N selected of M”, *Select all*, *Clear all*, *+ Add student*, *+ Add subject*.
+- **+ Add student**: tick students by section, or **type a new student** who is not in the marks file (name, USN, section and optional CIE marks).
 - **Confirm remedial list** saves the list and each student's previous %.
 
 ### Timetable

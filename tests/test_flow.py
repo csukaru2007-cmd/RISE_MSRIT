@@ -504,3 +504,53 @@ def test_online_copy_starts_empty():
         code = fh.read()
     assert "RISE_DATA_DIR" in code
     assert 'environ["RISE_DEMO"]' not in code and "environ['RISE_DEMO']" not in code
+
+
+def test_type_in_new_student(client):
+    setup_full(client)
+    conn = db(client)
+    sub = conn.execute("SELECT * FROM subjects WHERE sem=3 AND is_elective=0 ORDER BY name LIMIT 1").fetchone()
+    page = client.get(f"/students?sem=3&subject={sub['id']}").get_data(as_text=True)
+    assert "Type a new student" in page
+    r = client.post("/students/new", data={"subject_id": sub["id"], "name": "Test Newcomer", "usn": "1ms25ci999",
+                                           "section": "b", "cie1": "10"}, follow_redirects=True)
+    assert "New student Test Newcomer (1MS25CI999, Sec B) added" in r.get_data(as_text=True)
+    st = conn.execute("SELECT * FROM students WHERE usn='1MS25CI999'").fetchone()
+    assert st["sem"] == 3 and st["section"] == "B" and st["roll"]
+    assert conn.execute("SELECT cie1 FROM marks WHERE student_id=? AND subject_id=?", (st["id"], sub["id"])).fetchone()[0] == 10
+    page = client.get(f"/students?sem=3&subject={sub['id']}").get_data(as_text=True)
+    picks = re.findall(r'name="pick" value="(\d+)"[^>]*checked', page)
+    assert str(st["id"]) in picks
+    client.post("/students/confirm", data={"subject_id": sub["id"], "pick": picks})
+    assert conn.execute("SELECT 1 FROM remedial WHERE student_id=?", (st["id"],)).fetchone()
+    # mistakes are refused
+    r = client.post("/students/new", data={"subject_id": sub["id"], "name": "X", "usn": "1MS25CI0O1", "section": "A"},
+                    follow_redirects=True)
+    assert "not a valid USN" in r.get_data(as_text=True)
+    r = client.post("/students/new", data={"subject_id": sub["id"], "name": "X", "usn": "1MS25CI998", "section": "A",
+                                           "cie1": "500"}, follow_redirects=True)
+    assert "more than the max" in r.get_data(as_text=True)
+    assert conn.execute("SELECT COUNT(*) FROM students WHERE usn='1MS25CI998'").fetchone()[0] == 0
+    conn.close()
+
+
+def test_edit_faculty_week(client):
+    setup_full(client)
+    conn = db(client)
+    f = conn.execute("SELECT * FROM faculty WHERE sem=3 ORDER BY id LIMIT 1").fetchone()
+    page = client.get("/students?sem=3&tab=faculty").get_data(as_text=True)
+    assert "Tap a period to change it" in page and 'class="fac-cell' in page
+    grid = "R" + f["grid"][1:] if f["grid"][0] != "R" else "F" + f["grid"][1:]
+    r = client.post("/students/faculty/save", data={"faculty_id": f["id"], "grid": grid}, follow_redirects=True)
+    assert "week saved: 1 period changed" in r.get_data(as_text=True)
+    assert conn.execute("SELECT grid FROM faculty WHERE id=?", (f["id"],)).fetchone()[0] == grid
+    assert client.post("/students/faculty/save", data={"faculty_id": f["id"], "grid": "X" * 48}).status_code == 400
+    # the same teacher in another row: E carries over when asked
+    conn.execute("INSERT INTO faculty(branch, sem, teacher, subject, grid) VALUES (?,?,?,?,?)",
+                 (f["branch"], 5, f["teacher"], "Other Subject", "R" * 48))
+    conn.commit()
+    grid2 = "E" + grid[1:]
+    client.post("/students/faculty/save", data={"faculty_id": f["id"], "grid": grid2, "all_rows": "1"})
+    other = conn.execute("SELECT grid FROM faculty WHERE subject='Other Subject'").fetchone()[0]
+    assert other[0] == "E" and other[1:] == "R" * 47
+    conn.close()

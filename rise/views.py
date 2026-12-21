@@ -323,7 +323,14 @@ def students():
     if tab == "faculty":
         fac = conn.execute("SELECT * FROM faculty WHERE branch=? AND sem=? ORDER BY teacher, subject",
                            (b, sem)).fetchall()
-        return render_template("students.html", **ctx, subjects=subs, subject=None, faculty=fac, counts=counts)
+        tq = ",".join("?" * len(term_sems()))
+        others = {}
+        for f in fac:
+            others[f["id"]] = [f"{r['branch']} Sem {r['sem']} {r['subject']}" for r in conn.execute(
+                f"SELECT * FROM faculty WHERE lower(trim(teacher))=lower(trim(?)) AND id<>? AND sem IN ({tq}) "
+                f"ORDER BY branch, sem", (f["teacher"], f["id"], *term_sems()))]
+        return render_template("students.html", **ctx, subjects=subs, subject=None, faculty=fac, counts=counts,
+                               fac_others=others)
     sid = int_arg("subject")
     subject = next((x for x in subs if x["id"] == sid), subs[0] if subs else None)
     rule = s["rules"][str(sem)]
@@ -341,8 +348,11 @@ def students():
     other_sections = sorted({r["student"]["section"] for r in others})
     conf = selection.confirmed(conn, subject["id"])
     confirmed_at = max((c["confirmed_at"] for c in conf.values()), default=None)
+    all_sections = sorted({r[0] for r in conn.execute(
+        "SELECT section FROM sections WHERE branch=? AND sem=? UNION SELECT section FROM students "
+        "WHERE branch=? AND sem=?", (b, sem, b, sem))})
     return render_template("students.html", **ctx, rows=rows, is_confirmed=is_confirmed, others=others,
-                           other_sections=other_sections, confirmed_at=confirmed_at)
+                           other_sections=other_sections, confirmed_at=confirmed_at, all_sections=all_sections)
 
 
 def _subject_or_404(conn, subject_id):
@@ -387,6 +397,98 @@ def students_add():
     flash(f"{len(ids)} student{'s' if len(ids) != 1 else ''} added to {sub['name']}."
           + ("" if conf else " Press Confirm remedial list to save the list."), "ok")
     return redirect(url_for("rise.students", sem=sub["sem"], subject=sub["id"]))
+
+
+@bp.route("/students/new", methods=["POST"])
+def students_new():
+    """+ Add student → Type a new student: someone who is not in the marks file."""
+    conn = db.get_db()
+    sub = _subject_or_404(conn, int_arg("subject_id"))
+    b, sem = sub["branch"], sub["sem"]
+    go = redirect(url_for("rise.students", sem=sem, subject=sub["id"]))
+    name = " ".join((request.form.get("name") or "").split())
+    usn = (request.form.get("usn") or "").strip().upper().replace(" ", "")
+    section = (request.form.get("section") or "").strip().upper()
+    if not name or not usn or not section:
+        flash("Type the student's name, USN and section.", "warn")
+        return go
+    if not excel_import.USN_RE.match(usn):
+        hint = " (the letter O is used instead of zero?)" if "O" in usn[5:] or "O" in usn[-3:] else ""
+        flash(f"{usn} is not a valid USN{hint}. Example: 1MS25CI001.", "error")
+        return go
+    marks = []
+    for i in (1, 2, 3):
+        v = (request.form.get(f"cie{i}") or "").strip()
+        if not v:
+            marks.append(None)
+            continue
+        try:
+            x = float(v)
+        except ValueError:
+            flash(f"CIE {i} must be a number (or left blank).", "error")
+            return go
+        if x < 0 or x > (sub[f"max{i}"] or 50):
+            flash(f"CIE {i}: {v} is more than the max of {sub[f'max{i}']:g}.", "error")
+            return go
+        marks.append(x)
+    old = conn.execute("SELECT * FROM students WHERE branch=? AND sem=? AND usn=?", (b, sem, usn)).fetchone()
+    if old is None:
+        conn.execute("INSERT INTO students(branch, sem, usn, name, section) VALUES (?,?,?,?,?)",
+                     (b, sem, usn, name, section))
+        excel_import.renumber_rolls(conn, b, sem)
+    sid = conn.execute("SELECT id FROM students WHERE branch=? AND sem=? AND usn=?", (b, sem, usn)).fetchone()[0]
+    if any(m is not None for m in marks):
+        conn.execute("INSERT INTO marks(student_id, subject_id, cie1, cie2, cie3) VALUES (?,?,?,?,?) "
+                     "ON CONFLICT(student_id, subject_id) DO UPDATE SET cie1=excluded.cie1, cie2=excluded.cie2, "
+                     "cie3=excluded.cie3", (sid, sub["id"], *marks))
+    else:  # a row with no marks, so an elective also counts them as its student
+        conn.execute("INSERT OR IGNORE INTO marks(student_id, subject_id) VALUES (?,?)", (sid, sub["id"]))
+    conn.execute("INSERT OR IGNORE INTO remedial_draft(subject_id, student_id) VALUES (?,?)", (sub["id"], sid))
+    conf = selection.confirmed(conn, sub["id"])
+    if conf:
+        selection.confirm(conn, sub, S(), list(conf) + [sid])
+    conn.commit()
+    sections = {r[0] for r in conn.execute("SELECT section FROM sections WHERE branch=? AND sem=?", (b, sem))}
+    note = "" if section in sections or not sections else \
+        f" Section {section} is not in the class timetable file, so the timetable can't place this student yet."
+    flash(("Already in the marks file: " if old else "New student ") + f"{name} ({usn}, Sec {section}) added to "
+          f"{sub['name']}." + ("" if conf else " Press Confirm remedial list to save the list.") + note,
+          "warn" if note else "ok")
+    return go
+
+
+@bp.route("/students/faculty/save", methods=["POST"])
+def faculty_save():
+    """Faculty preview: change a teacher's E / F / R cells by hand."""
+    conn = db.get_db()
+    row = conn.execute("SELECT * FROM faculty WHERE id=? AND branch=?", (int_arg("faculty_id"), branch())).fetchone()
+    if row is None:
+        abort(404)
+    old, grid = row["grid"], (request.form.get("grid") or "").upper()
+    if len(grid) != config.N_SLOTS or set(grid) - set("EFR"):
+        abort(400)
+    conn.execute("UPDATE faculty SET grid=? WHERE id=?", (grid, row["id"]))
+    n = 1
+    if request.form.get("all_rows"):
+        # The same teacher is one person: E and F carry over to the teacher's other rows; R stays per subject
+        # except where the teacher is now engaged.
+        tq = ",".join("?" * len(term_sems()))
+        for other in conn.execute(f"SELECT * FROM faculty WHERE lower(trim(teacher))=lower(trim(?)) AND id<>? "
+                                  f"AND sem IN ({tq})", (row["teacher"], row["id"], *term_sems())).fetchall():
+            g = list(other["grid"])
+            for i, (was, now) in enumerate(zip(old, grid)):
+                if was != now:
+                    g[i] = "E" if now == "E" else ("F" if g[i] == "E" else g[i])
+            conn.execute("UPDATE faculty SET grid=? WHERE id=?", ("".join(g), other["id"]))
+            n += 1
+    conn.commit()
+    changed = sum(1 for a, c in zip(old, grid) if a != c)
+    flash(f"{row['teacher']}'s week saved: {changed} period{'s' if changed != 1 else ''} changed"
+          + (f", in {n} rows" if n > 1 else "") + ".", "ok")
+    if changed and scheduler.state(conn)["status"] != "none":
+        scheduler.mark_edited(conn)
+        flash("Press Make timetable again so the timetable uses the new week.", "warn")
+    return redirect(url_for("rise.students", sem=row["sem"], tab="faculty") + f"#fac-{row['id']}")
 
 
 @bp.route("/students/add_subject", methods=["POST"])

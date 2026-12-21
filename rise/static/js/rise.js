@@ -181,4 +181,28 @@
     m.addEventListener("input", upd); o.addEventListener("input", upd);
     upd();
   });
+
+  // Faculty preview: tap a period to change E -> F -> R, then save that teacher's week.
+  document.querySelectorAll("[data-fac]").forEach(function (form) {
+    var hidden = form.querySelector("[data-fac-grid]"), original = hidden.value;
+    var save = form.querySelector(".fac-save"), rCount = form.querySelector("[data-fac-r]");
+    var next = { E: "F", F: "R", R: "E" };
+    function refresh() {
+      var g = hidden.value;
+      form.querySelectorAll(".fac-cell").forEach(function (c) {
+        var v = g[+c.getAttribute("data-i")];
+        c.textContent = v; c.className = "fac-cell v" + v + (v !== original[+c.getAttribute("data-i")] ? " changed" : "");
+      });
+      rCount.textContent = (g.match(/R/g) || []).length;
+      save.hidden = g === original;
+    }
+    form.querySelectorAll(".fac-cell").forEach(function (c) {
+      c.addEventListener("click", function () {
+        var i = +c.getAttribute("data-i"), g = hidden.value;
+        hidden.value = g.slice(0, i) + next[g[i]] + g.slice(i + 1);
+        refresh();
+      });
+    });
+    form.querySelector("[data-fac-undo]").addEventListener("click", function () { hidden.value = original; refresh(); });
+  });
 })();
