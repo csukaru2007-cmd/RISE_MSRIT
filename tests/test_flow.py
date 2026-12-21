@@ -230,9 +230,11 @@ def test_full_flow(client):
     upload(client, "marks", "student_marks_all_cies.xlsx")
     assert conn.execute("SELECT SUM(snapshot) FROM remedial").fetchone()[0] == snap_before
     page = client.get("/").get_data(as_text=True)
-    assert "Pick a semester to see the charts" in page
+    assert "Pick a semester to see the improvement check" in page
+    assert "Improvement check" not in page.split("Pick a semester")[0]
     page = client.get("/?sem=3").get_data(as_text=True)
     assert "Below cutoff by section" in page and "Weakest subjects" in page
+    assert "Improvement check · CIE 3 · Sem 3" in page and "students in Sem 3" in page
     from rise import reports, db as rdb
     rows = reports.gather(conn, "CSE (AI & ML)", [1, 3, 5, 7], rdb.get_settings(conn))
     imp = reports.improvement(rows, 75)
