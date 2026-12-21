@@ -85,7 +85,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     sections TEXT NOT NULL,
     day INTEGER NOT NULL,
     period INTEGER NOT NULL,
-    room TEXT NOT NULL
+    room TEXT NOT NULL,
+    combo TEXT
 );
 CREATE TABLE IF NOT EXISTS timetable_state (
     branch TEXT PRIMARY KEY,
@@ -143,8 +144,18 @@ def close_db(_exc=None):
 def init_db():
     conn = connect()
     conn.executescript(SCHEMA)
-    conn.commit()
+    migrate(conn)
     conn.close()
+
+
+def migrate(conn):
+    """Bring a database (or a restored backup) from an older RISE up to date."""
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(sessions)")}
+    if "combo" not in cols:
+        conn.execute("ALTER TABLE sessions ADD COLUMN combo TEXT")
+    # Timetables used to be kept per branch; now one timetable covers every branch.
+    conn.execute("DELETE FROM timetable_state WHERE branch <> 'ALL'")
+    conn.commit()
 
 
 def is_rise_backup(path):
@@ -201,3 +212,28 @@ def sems_with_data(conn=None):
     rows = conn.execute("SELECT DISTINCT sem FROM students UNION SELECT DISTINCT sem FROM faculty "
                         "UNION SELECT DISTINCT sem FROM sections ORDER BY 1").fetchall()
     return [r[0] for r in rows]
+
+
+# ---------- removing a branch ----------
+
+def branch_data(branch, conn=None):
+    """What is stored for a branch: {'students': n, 'subjects': n, 'faculty': n, 'sections': n, 'sessions': n}."""
+    conn = conn or get_db()
+    out = {}
+    for t in ("students", "subjects", "faculty", "sections", "sessions"):
+        out[t] = conn.execute(f"SELECT COUNT(*) FROM {t} WHERE branch=?", (branch,)).fetchone()[0]
+    return out
+
+
+def delete_branch(branch, conn=None):
+    """Remove a branch from Settings together with everything stored for it."""
+    conn = conn or get_db()
+    for t in ("sessions", "subjects", "students", "faculty", "sections"):
+        conn.execute(f"DELETE FROM {t} WHERE branch=?", (branch,))
+    if conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 0:
+        conn.execute("DELETE FROM timetable_state")
+    s = get_settings(conn)
+    set_setting("branches", [b for b in s["branches"] if b != branch], conn)
+    # A changed timetable must be checked again before it can be saved.
+    conn.execute("UPDATE timetable_state SET status='built', checked_at=NULL, saved_at=NULL, check_result='[]'")
+    conn.commit()

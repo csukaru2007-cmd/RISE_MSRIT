@@ -14,7 +14,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
-from . import attendance, config, db, reports, scheduler
+from . import attendance, config, db, reports, scheduler, selection
 
 # colours from the upload templates
 PURPLE = "361C6B"
@@ -198,8 +198,30 @@ def _when(s):
     return f"{config.DAYS[s['day']]} · {name} ({start}–{end})"
 
 
+def _with_partners(conn, rows):
+    """A combined class lists the students of every branch in it; 'branches' names them."""
+    everyone = scheduler.sessions(conn)
+    out = []
+    for s in rows:
+        s = dict(s)
+        s["branches"] = [s["branch"]]
+        if s["combined"]:
+            for p in everyone:
+                if p["combo"] == s["combo"] and p["slot"] == s["slot"] and p["id"] != s["id"]:
+                    s["students"] = s["students"] + p["students"]
+                    s["sections"] = [f"{scheduler.short_branch(s['branch'])} {x}" for x in s["sections"]] + \
+                                    [f"{scheduler.short_branch(p['branch'])} {x}" for x in p["sections"]]
+                    s["branches"].append(p["branch"])
+        out.append(s)
+    return out
+
+
+def _branch_text(s):
+    return " + ".join(scheduler.short_branch(b) for b in s["branches"]) + (" (combined)" if s["combined"] else "")
+
+
 def _status_text(conn, branch):
-    st = scheduler.state(conn, branch)["status"]
+    st = scheduler.state(conn)["status"]
     return {"saved": "Saved timetable", "checked": "Checked, not saved yet",
             "built": "Draft: not checked yet", "none": "No timetable yet"}[st]
 
@@ -210,7 +232,7 @@ TT_WIDTHS = [16] + [22] * config.N_PERIODS  # Day + P1..P8; the class list below
 
 
 def _timetable_sheet(wb, conn, branch, sem):
-    rows = scheduler.sessions(conn, branch, sem)
+    rows = _with_partners(conn, scheduler.sessions(conn, branch, sem))
     sh = Sheet(wb, f"Sem {sem}", TT_WIDTHS, f"Remedial timetable · Sem {sem}",
                f"{branch}  |  Sem {sem}  |  {_status_text(conn, branch)}")
     ws = sh.ws
@@ -238,32 +260,33 @@ def _timetable_sheet(wb, conn, branch, sem):
         lines = 2
         for p in range(config.N_PERIODS):
             items = by_slot.get((d, p), [])
-            text = "\n\n".join(f"{s['group_label']}\n{s['teacher']}\n{s['room']} · Sec {', '.join(s['sections'])}"
-                               for s in items)
+            text = "\n\n".join(f"{'[Combined] ' if s['combined'] else ''}{s['group_label']}\n{s['teacher']}\n"
+                                 f"{s['room']} · Sec {', '.join(s['sections'])}" for s in items)
             cell = ws.cell(sh.row, p + 2, text or None)
             cell.font = Font(name=FONT, size=9, bold=False, color=NAVY)
             cell.alignment = CENTER
             cell.border = BOX
             if items:
                 cell.fill = _fill(PALE_GREEN)
-                lines = max(lines, 4 * len(items) + (len(items) - 1))
+                lines = max(lines, 4 * len(items) + (len(items) - 1) + sum(1 for s in items if s["combined"]))
         ws.row_dimensions[sh.row].height = max(46, 13 * lines)
         sh.row += 1
     sh.row += 1
 
     sh.band("Class list")
-    sh.table(["Day", "Period", "Time", "Subject", "Teacher", "Room", "Sections", "Students", "Sessions a week"],
-             [[config.DAYS[s["day"]], config.PERIODS[s["period"]][0],
-               f"{config.PERIODS[s['period']][1]}–{config.PERIODS[s['period']][2]}", s["group_label"], s["teacher"],
-               s["room"], ", ".join(s["sections"]), len(s["students"]),
-               sum(1 for x in rows if x["group_key"] == s["group_key"])] for s in rows],
-             left=(3, 4))
+    sh.table(["Day", "Period", "Subject", "Teacher", "Room", "Branch", "Sections", "Students", "Sessions a week"],
+             [[config.DAYS[s["day"]],
+               f"{config.PERIODS[s['period']][0]}  {config.PERIODS[s['period']][1]}–{config.PERIODS[s['period']][2]}",
+               s["group_label"], s["teacher"], s["room"], _branch_text(s), ", ".join(s["sections"]),
+               len(s["students"]), sum(1 for x in rows if x["group_key"] == s["group_key"])] for s in rows],
+             left=(2, 3, 5, 6))
 
     direct = [d for d in scheduler.state(conn, branch)["direct"] if d["sem"] == sem]
     sh.band("Teacher to handle directly (too few students for a class)")
-    sh.table(["Subject", "Teacher", "Students", "Why"],
-             [[d["subject"], d["teacher"], d["students"], d["why"]] for d in direct],
-             left=(0, 1, 3), span_last=True)
+    sh.table(["Subject", "Teacher", "Students", "Branch", "Why"],
+             [[d["subject"], d["teacher"], d["students"],
+               " + ".join(scheduler.short_branch(b) for b in d["branches"]), d["why"]] for d in direct],
+             left=(0, 1, 3, 4), span_last=True)
     return sh
 
 
@@ -279,22 +302,23 @@ def timetable_workbook(conn, branch, sems):
 
 # ------------------------------------------------------------------ student lists
 
-LIST_WIDTHS = [8, 15, 28, 10, 30, 30, 14, 24]  # Roll, USN, Name, Section, Class, When, Room, Teacher
+LIST_WIDTHS = [8, 15, 28, 16, 10, 30, 30, 14, 24]  # Roll, USN, Name, Branch, Section, Class, When, Room, Teacher
 
 
 def student_lists_workbook(conn, branch, sem):
-    rows = scheduler.sessions(conn, branch, sem)
+    rows = _with_partners(conn, scheduler.sessions(conn, branch, sem))
     ids = {sid for s in rows for sid in s["students"]}
     st = _student_map(conn, ids)
-    _, per_student = attendance.percentages(conn, branch, db.get_settings(conn)["start_date"])
+    _, per_student = attendance.percentages(conn, None, db.get_settings(conn)["start_date"])
+    br = lambda p: scheduler.short_branch(p["branch"])  # noqa: E731
     info = f"{branch}  |  Sem {sem}  |  {_status_text(conn, branch)}"
     wb = Workbook()
     wb.remove(wb.active)
     people_of = lambda s: sorted((st[i] for i in s["students"] if i in st),  # noqa: E731
-                                 key=lambda p: (p["section"], p["roll"] or 0))
+                                 key=lambda p: (p["branch"] != branch, p["section"], p["roll"] or 0))
 
     # 1. By subject: one block per class
-    sh = Sheet(wb, "By subject", [10, 18, 36, 12], f"Student lists by subject · Sem {sem}", info)
+    sh = Sheet(wb, "By subject", [10, 18, 36, 16, 12], f"Student lists by subject · Sem {sem}", info)
     by_group = defaultdict(list)
     for s in rows:
         by_group[s["group_label"]].append(s)
@@ -302,17 +326,18 @@ def student_lists_workbook(conn, branch, sem):
         sh.note("No remedial classes in the timetable for this semester yet.")
     for label in sorted(by_group):
         ss = sorted(by_group[label], key=lambda s: (s["day"], s["period"]))
-        sh.band(f"{label}   ·   {ss[0]['teacher']}   ·   {len(ss[0]['students'])} students")
+        comb = "   ·   Combined: " + _branch_text(ss[0]).replace(" (combined)", "") if ss[0]["combined"] else ""
+        sh.band(f"{label}   ·   {ss[0]['teacher']}   ·   {len(ss[0]['students'])} students{comb}")
         sh.note("When: " + "   and   ".join(f"{_when(s)} in {s['room']}" for s in ss))
-        sh.table(["Roll", "USN", "Name", "Section"],
-                 [[p["roll"], p["usn"], p["name"], p["section"]] for p in people_of(ss[0])], left=(2,))
+        sh.table(["Roll", "USN", "Name", "Branch", "Section"],
+                 [[p["roll"], p["usn"], p["name"], br(p), p["section"]] for p in people_of(ss[0])], left=(2, 3))
 
     # 2. By teacher: one table
-    sh = Sheet(wb, "By teacher", [26, 30, 30, 14, 12, 12], f"Classes by teacher · Sem {sem}", info)
-    sh.table(["Teacher", "Class", "When", "Room", "Sections", "Students"],
-             [[s["teacher"], s["group_label"], _when(s), s["room"], ", ".join(s["sections"]), len(s["students"])]
-              for s in sorted(rows, key=lambda s: (s["teacher"], s["day"], s["period"]))],
-             left=(0, 1, 2), freeze=True)
+    sh = Sheet(wb, "By teacher", [26, 30, 30, 14, 20, 18, 12], f"Classes by teacher · Sem {sem}", info)
+    sh.table(["Teacher", "Class", "When", "Room", "Branch", "Sections", "Students"],
+             [[s["teacher"], s["group_label"], _when(s), s["room"], _branch_text(s), ", ".join(s["sections"]),
+               len(s["students"])] for s in sorted(rows, key=lambda s: (s["teacher"], s["day"], s["period"]))],
+             left=(0, 1, 2, 4, 5), freeze=True)
 
     # 3. By section: one block per section
     sh = Sheet(wb, "By section", LIST_WIDTHS, f"Students by section · Sem {sem}", info)
@@ -320,25 +345,27 @@ def student_lists_workbook(conn, branch, sem):
     for s in rows:
         for i in s["students"]:
             if i in st:
-                by_sec[st[i]["section"]].append((st[i], s))
+                by_sec[(st[i]["branch"] != branch, st[i]["branch"], st[i]["section"])].append((st[i], s))
     if not by_sec:
         sh.note("No remedial classes in the timetable for this semester yet.")
-    for sec in sorted(by_sec):
-        items = sorted(by_sec[sec], key=lambda x: (x[0]["roll"] or 0, x[1]["day"], x[1]["period"]))
-        sh.band(f"Section {sec}   ·   {len({p['id'] for p, _ in items})} students")
-        sh.table(["Roll", "USN", "Name", "Section", "Class", "When", "Room", "Teacher"],
-                 [[p["roll"], p["usn"], p["name"], p["section"], s["group_label"], _when(s), s["room"], s["teacher"]]
-                  for p, s in items], left=(2, 4, 5, 7))
+    for key in sorted(by_sec):
+        _, b, sec = key
+        items = sorted(by_sec[key], key=lambda x: (x[0]["roll"] or 0, x[1]["day"], x[1]["period"]))
+        other = f"{b} " if b != branch else ""
+        sh.band(f"{other}Section {sec}   ·   {len({p['id'] for p, _ in items})} students")
+        sh.table(["Roll", "USN", "Name", "Branch", "Section", "Class", "When", "Room", "Teacher"],
+                 [[p["roll"], p["usn"], p["name"], br(p), p["section"], s["group_label"], _when(s), s["room"],
+                   s["teacher"]] for p, s in items], left=(2, 3, 5, 6, 8))
 
     # 4. Whole semester: one row per student
     count = defaultdict(int)
     for s in rows:
         for i in s["students"]:
             count[i] += 1
-    people = sorted((st[i] for i in count), key=lambda x: x["roll"] or 0)
-    sh = Sheet(wb, "Whole semester", [8, 15, 28, 10, 16, 16], f"Every remedial student · Sem {sem}", info)
-    sh.table(["Roll", "USN", "Name", "Section", "Classes a week", "Attendance %"],
-             [[p["roll"], p["usn"], p["name"], p["section"], count[p["id"]],
+    people = sorted((st[i] for i in count), key=lambda x: (x["branch"] != branch, x["branch"], x["roll"] or 0))
+    sh = Sheet(wb, "Whole semester", [8, 15, 28, 16, 10, 16, 16], f"Every remedial student · Sem {sem}", info)
+    sh.table(["Roll", "USN", "Name", "Branch", "Section", "Classes a week", "Attendance %"],
+             [[p["roll"], p["usn"], p["name"], br(p), p["section"], count[p["id"]],
                attendance.pct(per_student.get(p["id"]))] for p in people], left=(2,), freeze=True)
 
     # 5. Each student: their remedial week
@@ -350,9 +377,10 @@ def student_lists_workbook(conn, branch, sem):
     out = []
     for p in people:
         for s in sorted(per[p["id"]], key=lambda s: (s["day"], s["period"])):
-            out.append([p["roll"], p["usn"], p["name"], p["section"], s["group_label"], _when(s), s["room"], s["teacher"]])
-    sh.table(["Roll", "USN", "Name", "Section", "Class", "When", "Room", "Teacher"], out,
-             left=(2, 4, 5, 7), freeze=True)
+            out.append([p["roll"], p["usn"], p["name"], br(p), p["section"], s["group_label"], _when(s), s["room"],
+                        s["teacher"]])
+    sh.table(["Roll", "USN", "Name", "Branch", "Section", "Class", "When", "Room", "Teacher"], out,
+             left=(2, 3, 5, 6, 8), freeze=True)
     return _bytes(wb)
 
 
@@ -378,7 +406,8 @@ def report_workbook(conn, branch, sems, settings, section=None, subject=None):
         filt = "  |  ".join(x for x in [f"Section {section}" if section else "All sections",
                                          subject or "All subjects"])
         sh = Sheet(wb, f"Sem {sem}", REPORT_WIDTHS, f"Results report · Sem {sem}",
-                   f"{branch}  |  Sem {sem}  |  {filt}  |  Rule: {config.RULES[rule['rule']]} below {rule['cutoff']:g}%")
+                   f"{branch}  |  Sem {sem}  |  {filt}  |  Rule: "
+                   f"{selection.rule_text(rule['rule'], rule['cutoff'], selection.out_of(conn, sem, rule))}")
 
         sh.band("Summary", cols=2)
         sh.pairs([("Students in this semester", stt["students"]),

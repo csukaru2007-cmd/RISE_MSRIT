@@ -13,15 +13,24 @@
   <div class="card-head"><h2>Who needs remedial · per semester</h2><span class="muted">Each CIE is turned into a % of its own max first.</span></div>
   {% for sem in config.term_sems(settings.term) %}
   {% set r = settings.rules[sem|string] %}
-  <div class="rule-row">
+  {% set c = cut[sem] %}
+  <div class="rule-row" data-cutoff>
     <b>Sem {{ sem }}</b>
     <label class="field"><span class="sr-only">Rule for Sem {{ sem }}</span>
       <select class="select" name="rule_{{ sem }}">{% for k, v in config.RULES.items() %}<option value="{{ k }}" {% if k == r.rule %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
-    <label class="field">Cutoff %<input class="input small" type="number" min="0" max="100" step="any" name="cutoff_{{ sem }}" value="{{ r.cutoff|num }}"></label>
+    <div class="cutoff-row">
+      <span>Cutoff</span>
+      <input class="input small" type="number" min="0" step="any" name="cutoff_marks_{{ sem }}" value="{{ c.marks|num }}" data-cut-marks aria-label="Cutoff marks for Sem {{ sem }}">
+      <span>out of</span>
+      <input class="input small" type="number" min="1" step="any" name="out_of_{{ sem }}" value="{{ c.out_of|num }}" data-cut-max aria-label="Out of marks for Sem {{ sem }}">
+      <span>marks =</span>
+      <span class="cutoff-pct" data-cut-pct>{{ r.cutoff|num }}%</span>
+    </div>
   </div>
+  <p class="muted" style="margin-top:-6px" data-cut-note data-maxes="{{ c.maxes|map('num')|join(',') }}">{% if c.auto and c.maxes %}“Out of” is {{ c.out_of|num }}, the max used most in the Sem {{ sem }} marks file. {% endif %}<span data-cut-same></span></p>
   {% if warnings[sem] %}<div class="warnbox">Sem {{ sem }}: {{ warnings[sem] }}</div>{% endif %}
   {% endfor %}
-  <p class="muted">Average of all 3 and Best 2 of 3 use only the CIEs that have happened. Blank marks are skipped, never counted as zero.</p>
+  <p class="muted">Type the cutoff in marks; RISE keeps it as a %, because each CIE is turned into a % of its own max. Average of all 3 and Best 2 of 3 use only the CIEs that have happened. Blank marks are skipped, never counted as zero.</p>
 </section>
 
 <section class="card" aria-label="Timetable settings">
@@ -32,6 +41,7 @@
     <label class="field">2 classes a week from this many students (fewer get 1)<input class="input" type="number" min="1" name="two_sessions_from" value="{{ settings.two_sessions_from }}"></label>
     <label class="field">Remedial start date (attendance counts from here)<input class="input" type="date" name="start_date" value="{{ settings.start_date }}"></label>
     <label class="field">Good attendance from (%)<input class="input" type="number" min="1" max="100" name="good_attendance" value="{{ settings.good_attendance }}"></label>
+    <label class="field">Combine two branches only up to this many students<input class="input" type="number" min="2" name="combine_limit" value="{{ settings.combine_limit }}"></label>
   </div>
 </section>
 <div class="actions end"><button class="btn btn-yellow press" type="submit">Save settings</button></div>
@@ -39,7 +49,18 @@
 
 <section class="card" aria-label="Branches">
   <h2>Branches</h2>
-  <div class="actions">{% for b in branches %}<span class="pill">{{ b }}</span>{% endfor %}</div>
+  <div class="table-wrap"><table class="t">
+    <thead><tr><th>Branch</th><th>Data stored now</th><th></th></tr></thead>
+    <tbody>
+    {% for b in branches %}{% set i = branch_info[b] %}
+    <tr><td><b>{{ b }}</b></td>
+      <td>{% if i.students or i.faculty or i.sections or i.subjects %}{{ i.students }} students, {{ i.subjects }} subjects, {{ i.faculty }} teacher rows, {{ i.sections }} sections{% else %}<span class="muted">No data</span>{% endif %}</td>
+      <td style="text-align:right">{% if branches|length > 1 %}
+        <form method="post" action="{{ url_for('rise.settings_branch_remove') }}"><input type="hidden" name="name" value="{{ b }}"><button class="btn btn-danger btn-small press" type="submit">Remove</button></form>
+        {% else %}<span class="muted">Last branch: can’t remove</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
   <form method="post" action="{{ url_for('rise.settings_branch') }}" class="actions">
     <label class="field">New branch name<input class="input" name="name" placeholder="e.g. CSE"></label>
     <button class="btn btn-blue press" type="submit" style="align-self:flex-end">+ Add branch</button>

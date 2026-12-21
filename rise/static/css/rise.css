@@ -51,6 +51,16 @@ p { margin: 0; }
 .seg { display: flex; gap: 4px; background: #fff; border: 2px solid var(--line); padding: 4px; border-radius: 16px; }
 .seg button { min-height: 40px; padding: 6px 14px; border: none; border-radius: 12px; background: transparent; color: var(--navy); font: 700 14px "Nunito", sans-serif; cursor: pointer; }
 .seg button[aria-pressed="true"] { background: var(--navy); color: #fff; font-weight: 800; }
+.seg-combine { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 14px; border-radius: 12px; border-left: 2px solid var(--line); margin-left: 2px; text-decoration: none; color: var(--blue); font: 800 14px "Nunito", sans-serif; }
+.seg-combine:hover { background: var(--soft); }
+.seg-combine[aria-current="page"] { background: var(--yellow); color: var(--navy); }
+.tag-combined { display: inline-block; background: var(--yellow); color: var(--navy); border-radius: 6px; padding: 0 6px; font-size: 11px; font-weight: 800; margin-right: 4px; vertical-align: middle; }
+.status-ok { color: var(--green); font-weight: 800; }
+.status-no { color: var(--muted); font-weight: 700; }
+.status-bad { color: var(--red); font-weight: 800; }
+.cutoff-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-weight: 700; }
+.cutoff-row input[type=number] { width: 84px; }
+.cutoff-pct { font-weight: 800; color: var(--blue); min-width: 48px; }
 .pill { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 999px; background: var(--soft); border: 2px solid var(--line); font-size: 14px; font-weight: 800; }
 .pill.navy { background: var(--navy); border-color: var(--navy); color: #fff; }
 .pill.ok { background: var(--green-bg); border-color: #b5e6c9; color: var(--green); }
@@ -195,7 +205,7 @@ dialog::backdrop { background: rgba(16, 38, 77, .35); }
 
 /* ---------- settings ---------- */
 .danger-card { border-color: var(--red-line); box-shadow: 0 6px 0 var(--red-line); }
-.rule-row { display: grid; grid-template-columns: 80px minmax(200px, 1fr) 130px; gap: 12px; align-items: center; }
+.rule-row { display: grid; grid-template-columns: 80px minmax(200px, 340px) 1fr; gap: 12px; align-items: center; }
 .rule-row + .warnbox { margin-top: -4px; }
 .num-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
 footer.foot { text-align: center; padding: 0 0 28px; font-size: 13px; font-weight: 600; color: var(--muted); }

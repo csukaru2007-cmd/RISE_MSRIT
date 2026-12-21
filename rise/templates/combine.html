@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block subtitle %}<span class="muted">Teach a subject that both branches have as one class. Tick the ones to combine.</span>{% endblock %}
+{% block body %}
+{% if not sems %}
+<div class="empty">Upload the marks, faculty and class timetable files for the branches first. <a href="{{ url_for('rise.uploads') }}">Go to Uploads</a></div>
+{% else %}
+<nav class="tabs" role="tablist" aria-label="Semester">
+  {% for s in sems %}<a role="tab" href="{{ url_for('rise.combine', sem=s) }}" aria-selected="{{ 'true' if s == sem else 'false' }}">Sem {{ s }}</a>{% endfor %}
+</nav>
+
+<form method="post" action="{{ url_for('rise.combine_save') }}" class="stack" style="gap:24px" data-busy="#combine-busy">
+<input type="hidden" name="sem" value="{{ sem }}">
+<section class="card" aria-label="Subjects in both branches">
+  <div class="card-head"><h2>Sem {{ sem }} · subjects in both branches</h2><span class="muted">Combined only if the total is {{ settings.combine_limit }} or less (Settings)</span></div>
+  <div class="table-wrap"><table class="t">
+    <thead><tr><th>Combine</th><th>Subject</th>{% for b in branches %}<th>{{ b }}</th>{% endfor %}<th>Total</th><th>Status</th><th>Teacher</th></tr></thead>
+    <tbody>
+    {% for r in shared %}
+    <tr>
+      <td>{% if r.ok %}<input class="check" type="checkbox" name="combine" value="{{ r.key }}" {% if r.ticked %}checked{% endif %} aria-label="Combine {{ r.name }}">{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td><b>{{ r.name }}</b></td>
+      {% for b in branches %}<td>{% if b in r.branches %}{{ r.counts[b] }} student{{ 's' if r.counts[b] != 1 }}<div class="muted">{{ r.teachers[b]|join(', ') or 'no teacher' }}</div>{% else %}<span class="muted">—</span>{% endif %}</td>{% endfor %}
+      <td><b>{{ r.total }}</b></td>
+      <td class="{{ 'status-ok' if r.ok else ('status-bad' if r.status.startswith('Too many') else 'status-no') }}" style="white-space:normal">{{ r.status }}</td>
+      <td>{% if r.ok and r.all_teachers|length > 1 %}
+        <select class="select" name="teacher_{{ r.key }}" aria-label="Teacher for combined {{ r.name }}">
+          {% for t in r.all_teachers %}<option value="{{ t }}" {% if t == r.chosen_teacher %}selected{% endif %}>{{ t }}</option>{% endfor %}
+        </select>
+        {% elif r.all_teachers %}{{ r.all_teachers[0] }}{% else %}<span class="muted">—</span>{% endif %}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="{{ 5 + branches|length }}">No subject of Sem {{ sem }} is in more than one branch (the names must match exactly).</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% if single %}<p class="muted">Only in one branch: {% for r in single %}{{ r.name }} ({{ r.branches|list|first }}){{ ', ' if not loop.last }}{% endfor %}.</p>{% endif %}
+  <p class="muted">Only students already on a confirmed remedial list are counted. A combined class sits in a period that is free for every section of both branches, and shows with a <span class="tag-combined">Combined</span> tag in each branch’s timetable.</p>
+  <div class="actions" style="justify-content:space-between">
+    <div class="actions" id="combine-busy" style="gap:8px"><span class="spinner" aria-hidden="true"></span><span class="progress muted" data-busy-text>{% if st.status != 'none' %}Saving rebuilds the timetable of every branch{% if st.status == 'saved' %} (it must be checked and saved again){% endif %}.{% else %}Saving also makes the timetable of every branch.{% endif %}</span></div>
+    <button class="btn btn-yellow press" type="submit">Save and rebuild both timetables</button>
+  </div>
+</section>
+</form>
+
+<section class="card" aria-label="Teachers in both branches">
+  <div class="card-head"><h2>Teachers in more than one branch or semester</h2><span class="muted">One week per teacher, across every branch, semester and section</span></div>
+  <div class="table-wrap"><table class="t">
+    <thead><tr><th>Teacher</th><th>Teaches</th><th>Remedial classes this week</th><th>Clash</th></tr></thead>
+    <tbody>
+    {% for w in weeks %}
+    <tr><td><b>{{ w.teacher }}</b></td>
+      <td style="white-space:normal">{{ w.teaches|join('; ') }}</td>
+      <td style="white-space:normal">{{ w.classes|join('; ') if w.classes else 'None yet' }}</td>
+      <td>{% if w.clashes %}<span class="status-bad">{{ w.clashes|join('; ') }}</span>{% else %}<span class="status-ok">No clash</span>{% endif %}</td></tr>
+    {% else %}
+    <tr><td colspan="4">No teacher is in more than one branch or semester.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="muted">The same teacher name in two files means the same person. A period counts as R only if the teacher has no E for it in any faculty file.</p>
+</section>
+{% endif %}
+{% endblock %}

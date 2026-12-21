@@ -33,7 +33,7 @@
   <div class="card-head">
     <div class="actions" style="gap:14px">
       <div class="period-badge"><b>{{ config.PERIODS[c.period][0] }}</b><span>{{ config.PERIODS[c.period][1] }}</span></div>
-      <div><h2>{{ c.group_label }}</h2><div class="muted">Sem {{ c.sem }} · {{ c.teacher }} · {{ c.room }} · Sections {{ c.sections|join(', ') }}</div></div>
+      <div><h2>{{ c.group_label }}{% if c.combined %} <span class="tag-combined">Combined</span>{% endif %}</h2><div class="muted">Sem {{ c.sem }}{% if c.combined %} · with {{ c.partners|join(', ') }}{% endif %} · {{ c.teacher }} · {{ c.room }} · Sections {{ c.sections|join(', ') }}</div></div>
     </div>
     {% if c.status in ['cancelled', 'holiday'] %}<span class="pill warn">{{ 'Cancelled' if c.status == 'cancelled' else 'Holiday' }}</span>
     {% elif c.marked %}<span class="pill ok">Saved</span>{% else %}<span class="pill">Not marked yet</span>{% endif %}
@@ -47,14 +47,14 @@
   {% else %}
   <form method="post" action="{{ url_for('rise.attendance_save') }}" class="stack" style="gap:14px">
     <input type="hidden" name="date" value="{{ day.isoformat() }}"><input type="hidden" name="session_id" value="{{ c.id }}">
-    <p class="muted">Everyone starts as present. Tap a student who did not come.</p>
+    <p class="muted">Everyone starts as present. Tap a student who did not come.{% if c.combined %} This class has students from both branches: mark it once here and it is saved for both.{% endif %}</p>
     <div class="att-list">
       {% for st in c.student_rows %}
       {% set is_present = c.present.get(st.id, 1) if c.marked else 1 %}
       {% set p = per_student.get(st.id) %}
       <label class="att-item">
         <input class="check" type="checkbox" name="present" value="{{ st.id }}" {% if is_present %}checked{% endif %}>
-        <span class="who"><b>{{ st.name }}</b><span class="muted">{{ st.usn }} · Sec {{ st.section }}</span></span>
+        <span class="who"><b>{{ st.name }}</b><span class="muted">{{ st.usn }} · {% if c.combined %}{{ st.branch }} {% endif %}Sec {{ st.section }}</span></span>
         <span class="att-pct {{ 'low' if p is not none and p < settings.good_attendance }}">{{ (p ~ '%') if p is not none else 'new' }}</span>
       </label>
       {% endfor %}

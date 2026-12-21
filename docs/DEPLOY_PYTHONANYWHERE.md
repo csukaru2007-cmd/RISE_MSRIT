@@ -1,9 +1,11 @@
-# Online demo on PythonAnywhere (fake data only)
+# Online test copy on PythonAnywhere
 
-Result: **https://whitehat2007.pythonanywhere.com** — a copy of RISE with a yellow *Demo* banner,
-filled with the **fake** files from `sample_data/`. Share this link with friends for testing.
+Result: **https://whitehat2007.pythonanywhere.com** — a copy of RISE that **starts empty, exactly like the
+final app**: no demo banner and no data filled in. Share this link with your teacher and friends for testing.
+They download the templates on the Uploads page (or use the **fake** files in `sample_data/`) and upload them.
 
-> Never upload real student marks to the demo. The real app runs only on the coordinator's laptop.
+> There is no login: anyone with the link sees what was uploaded. Never upload real student marks here.
+> The real app runs only on the coordinator's laptop.
 > You never need to give anyone your PythonAnywhere password.
 
 Takes about 10 minutes. Everything is done in the browser after logging in to
@@ -38,8 +40,7 @@ import sys
 USERNAME = "whitehat2007"
 PROJECT = f"/home/{USERNAME}/RISE_MSRIT"
 
-os.environ["RISE_DEMO"] = "1"
-os.environ["RISE_DATA_DIR"] = f"/home/{USERNAME}/rise_demo_data"
+os.environ["RISE_DATA_DIR"] = f"/home/{USERNAME}/rise_online_data"
 
 if PROJECT not in sys.path:
     sys.path.insert(0, PROJECT)
@@ -51,9 +52,9 @@ application = create_app()
 
    Click **Save**.
 5. Back on the **Web** tab, press the big green **Reload** button.
-6. Open **https://whitehat2007.pythonanywhere.com**. The first load takes a few seconds while it fills the fake data.
+6. Open **https://whitehat2007.pythonanywhere.com**. It opens on an empty Home page with “Upload the Excel files” as the next step.
 
-## 3. Updating the demo later
+## 3. Updating the website later
 
 After new code is pushed to GitHub, in a **Bash** console:
 
@@ -64,11 +65,16 @@ source ~/.virtualenvs/rise/bin/activate && pip install -r requirements.txt
 
 Then **Web** tab → **Reload**.
 
-To start the demo data from zero, press **Reset demo** in the yellow banner (or delete the folder
-`~/rise_demo_data` and Reload).
+**Already set up the older demo copy?** Open the WSGI file again (Web tab), delete everything and paste the new
+[`deploy/pythonanywhere_wsgi.py`](../deploy/pythonanywhere_wsgi.py) (it no longer has the `RISE_DEMO` line and uses
+a new data folder, `rise_online_data`), Save, then Reload. The site then starts empty. The old folder
+`~/rise_demo_data` can be deleted from the Files tab.
+
+To empty the website again later (for example before your teacher tests it): **Files** tab → delete the folder
+`rise_online_data` → **Web** tab → **Reload**.
 
 ## Good to know
 
 - Free PythonAnywhere apps must be renewed: the Web tab shows **“Run until 3 months from today”**. Press it once every 3 months.
-- Everyone who opens the demo shares the same fake data, so one friend's changes are seen by the others. *Reset demo* puts it back.
+- Everyone who opens the link shares the same data, so one tester's uploads are seen by the others.
 - If the page shows “Something went wrong”, open the **error log** link on the Web tab: the last lines say what failed.

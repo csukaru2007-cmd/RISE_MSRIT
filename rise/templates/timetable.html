@@ -10,8 +10,8 @@
   <div class="stack" id="progress" style="flex:1 1 320px;gap:6px">
     <div class="actions" style="gap:8px"><span class="spinner" aria-hidden="true"></span>
       <span class="progress" data-busy-text>
-      {% if st.status == 'none' %}Builds the remedial timetable for every semester of this term ({{ sems|join(', ') if sems else 'no data yet' }}) at once.
-      {% else %}Made {{ st.built_at|nice_time }} · {{ n_sessions }} class{{ 'es' if n_sessions != 1 }} placed · {{ unplaced|length }} couldn’t place · {{ direct|length }} for the teacher directly{% endif %}
+      {% if st.status == 'none' %}Builds the remedial timetable for every branch and every semester of this term at once, so no teacher is ever booked twice.
+      {% else %}Made {{ st.built_at|nice_time }} · {{ n_sessions }} class{{ 'es' if n_sessions != 1 }} placed in {{ branch }}{% if n_combined %} ({{ n_combined }} combined){% endif %} · {{ unplaced|length }} couldn’t place · {{ direct|length }} for the teacher directly{% endif %}
       </span></div>
     <div class="actions" style="gap:8px">
       {% if st.status == 'saved' %}<span class="pill ok">Saved {{ st.saved_at|nice_time }}</span>
@@ -19,7 +19,7 @@
       {% elif st.status == 'built' %}<span class="pill warn">Not checked yet</span>{% endif %}
       {% if has_attendance and st.status != 'none' %}<span class="muted">Making it again clears the attendance marked so far.</span>{% endif %}
     </div>
-    <p class="muted">Classes go only in a teacher’s R period when all the students’ sections are free. Click a class to move it or change its room.</p>
+    <p class="muted">Classes go only in a teacher’s R period when all the students’ sections are free. Click a class to move it or change its room.{% if other_branches %} Making it again also rebuilds {{ other_branches|join(', ') }}. Shared subjects: <a href="{{ url_for('rise.combine') }}">⇄ Combine</a>.{% endif %}</p>
   </div>
 </section>
 
@@ -42,8 +42,8 @@
           {% set probs = clash.get(s.id, []) %}
           <button type="button" class="slot press {{ 'clash' if probs }}" data-open="dlg-move"
             data-fillsession_id="{{ s.id }}" data-fillday="{{ d }}" data-fillperiod="{{ p }}" data-fillroom="{{ s.room }}"
-            data-filllabel="{{ s.group_label }} · {{ s.teacher }}" data-fillproblems="{{ probs|join('; ') if probs else 'No clash.' }}">
-            <b>{{ s.group_label }}</b>{{ s.teacher }}<br>{{ s.room }} · {{ s.students|length }} st · Sec {{ s.sections|join(', ') }}
+            data-filllabel="{{ s.group_label }} · {{ s.teacher }}{% if s.combined %} · combined: moves in both branches{% endif %}" data-fillproblems="{{ probs|join('; ') if probs else 'No clash.' }}">
+            {% if s.combined %}<span class="tag-combined">Combined</span>{% endif %}<b>{{ s.group_label }}</b>{{ s.teacher }}<br>{{ s.room }} · {{ s.students|length }} st · Sec {{ s.sections|join(', ') }}{% if s.combined %}<br><span class="muted">+ other branch</span>{% endif %}
             {% if probs %}<div class="clash-text">Clash: {{ probs[0] }}</div>{% endif %}
           </button>
         {% else %}<div class="slot-empty"></div>{% endfor %}
@@ -84,7 +84,7 @@
   <div class="card-head"><h2>Couldn’t place</h2><span class="pill bad">{{ sem_unplaced|length }}</span></div>
   {% for u in sem_unplaced %}
   <div class="unplaced">
-    <div><b>{{ u.label }}</b>{% if u.want > 1 %} · session {{ u.session }} of {{ u.want }}{% endif %}<div class="muted" style="color:var(--red)">{{ u.why }}</div></div>
+    <div><b>{{ u.label }}</b>{% if u.combined %} <span class="tag-combined">Combined</span>{% endif %}{% if u.want > 1 %} · session {{ u.session }} of {{ u.want }}{% endif %}<div class="muted" style="color:var(--red)">{{ u.why }}</div></div>
     <div class="actions">
       {% if u.group_key %}
       <button type="button" class="btn btn-blue btn-small press" data-open="dlg-place" data-fillindex="{{ u.index }}" data-filllabel="{{ u.label }}" data-fillroom="">Pick a slot</button>
@@ -114,7 +114,7 @@
   <div class="table-wrap"><table class="t">
     <thead><tr><th>Subject</th><th>Teacher</th><th>Students</th><th>Why</th></tr></thead>
     <tbody>
-    {% for d in sem_direct %}<tr><td><b>{{ d.subject }}</b></td><td>{{ d.teacher }}</td><td>{{ d.students }}</td><td style="white-space:normal">{{ d.why }}</td></tr>
+    {% for d in sem_direct %}<tr><td><b>{{ d.subject }}</b>{% if d.combined %} <span class="tag-combined">Combined</span>{% endif %}</td><td>{{ d.teacher }}</td><td>{{ d.students }}</td><td style="white-space:normal">{{ d.why }}</td></tr>
     {% else %}<tr><td colspan="4">None in Sem {{ sem }}.</td></tr>{% endfor %}
     </tbody>
   </table></div>
@@ -128,9 +128,9 @@
   <ul class="check-list">
     {% for c in st.check %}<li class="{{ 'ok' if c.ok else 'bad' }}"><span class="tick" aria-hidden="true">{{ '✓' if c.ok else '✕' }}</span>{{ c.text }}</li>{% endfor %}
   </ul>
-  {% if st.status in ['checked', 'saved'] %}<p class="pill ok" style="align-self:flex-start">All timetables checked and perfect</p>{% endif %}
+  {% if st.status in ['checked', 'saved'] %}<p class="pill ok" style="align-self:flex-start">All timetables checked and perfect{% if other_branches %} (every branch){% endif %}</p>{% endif %}
   {% else %}
-  <p class="muted">Checks every semester: no teacher or student booked twice, every class in an R period with its sections free, no room used twice, every subject has its sessions, and the direct list is complete.</p>
+  <p class="muted">Checks every branch and semester together: no teacher or student booked twice, every class in an R period with its sections free, no room used twice, every subject has its sessions, and the direct list is complete.</p>
   {% endif %}
   <div class="actions" style="justify-content:space-between">
     <div class="actions">

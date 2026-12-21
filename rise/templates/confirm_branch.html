@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block body %}
+<section class="card danger-card" aria-label="Remove branch">
+  <h2 style="color:var(--red)">Remove {{ name }}?</h2>
+  <p>This branch has data. Removing it deletes all of this, for every semester:</p>
+  <ul class="check-list">
+    <li class="bad"><span class="tick" aria-hidden="true">✕</span>{{ info.students }} student record{{ 's' if info.students != 1 }} with their CIE marks, remedial lists and attendance</li>
+    <li class="bad"><span class="tick" aria-hidden="true">✕</span>{{ info.subjects }} subject{{ 's' if info.subjects != 1 }}</li>
+    <li class="bad"><span class="tick" aria-hidden="true">✕</span>{{ info.faculty }} teacher row{{ 's' if info.faculty != 1 }} from the faculty file</li>
+    <li class="bad"><span class="tick" aria-hidden="true">✕</span>{{ info.sections }} section{{ 's' if info.sections != 1 }} from the class timetable</li>
+    <li class="bad"><span class="tick" aria-hidden="true">✕</span>{{ info.sessions }} remedial class{{ 'es' if info.sessions != 1 }} in the timetable</li>
+  </ul>
+  <p class="muted">This cannot be undone. Download a backup first if you may need it.</p>
+  <div class="actions">
+    <a class="btn btn-second press" href="{{ url_for('rise.settings_page') }}">Cancel</a>
+    <a class="btn btn-second press" href="{{ url_for('rise.backup') }}">Download backup</a>
+  </div>
+  <form method="post" action="{{ url_for('rise.settings_branch_remove') }}" class="actions" data-confirm-word="DELETE">
+    <input type="hidden" name="name" value="{{ name }}">
+    <label class="field">Type DELETE to confirm<input class="input" name="confirm" autocomplete="off"></label>
+    <button class="btn btn-danger press" type="submit" style="align-self:flex-end">Remove {{ name }} and its data</button>
+  </form>
+</section>
+{% endblock %}

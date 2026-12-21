@@ -41,9 +41,10 @@ def db(c):
 
 def confirm_all(c):
     conn = db(c)
-    subs = conn.execute("SELECT id, sem FROM subjects").fetchall()
+    subs = conn.execute("SELECT id, sem, branch FROM subjects").fetchall()
     conn.close()
-    for sid, sem in subs:
+    for sid, sem, b in subs:
+        c.post("/branch", data={"branch": b})
         page = c.get(f"/students?sem={sem}&subject={sid}").get_data(as_text=True)
         picks = re.findall(r'name="pick" value="(\d+)"[^>]*checked', page)
         r = c.post("/students/confirm", data={"subject_id": sid, "pick": picks})
@@ -333,7 +334,173 @@ def test_demo_mode(tmp_path, monkeypatch):
     from rise import db as rdb
     conn = rdb.connect()
     assert conn.execute("SELECT COUNT(*) FROM attendance").fetchone()[0] > 0
-    assert conn.execute("SELECT COUNT(*) FROM timetable_state WHERE status='saved'").fetchone()[0] == 2
+    assert conn.execute("SELECT COUNT(*) FROM timetable_state WHERE status='saved'").fetchone()[0] == 1
     c.post("/demo/reset")
     assert conn.execute("SELECT COUNT(*) FROM students").fetchone()[0] > 0
     conn.close()
+
+
+# ------------------------------------------------------------------ both branches
+
+AIML, CYBER = "CSE (AI & ML)", "CSE (Cyber Security)"
+
+
+def setup_both(c):
+    global SAMPLE
+    keep = SAMPLE
+    try:
+        for b, folder in ((AIML, "aiml"), (CYBER, "cyber")):
+            SAMPLE = os.path.join(ROOT, "sample_data", folder)
+            c.post("/branch", data={"branch": b})
+            upload(c, "marks", "student_marks_cie1_cie2.xlsx")
+            upload(c, "faculty", "faculty.xlsx")
+            upload(c, "classes", "class_timetable.xlsx")
+        confirm_all(c)
+    finally:
+        SAMPLE = keep
+
+
+def flashes(page):
+    return " ".join(re.findall(r'class="flash[^"]*"[^>]*>([^<]*)', page))
+
+
+def test_combine_shared_subjects(client):
+    setup_both(client)
+    page = client.get("/combine?sem=5").get_data(as_text=True)
+    assert "⇄ Combine" in page
+    assert "Operating Systems" in page and "Can combine · pick 1 teacher" in page
+    page = client.get("/combine?sem=3").get_data(as_text=True)
+    assert "Too many: 41 is over 40" in page          # Data Structures: 22 + 19
+    assert 'value="data structures"' not in page      # no tick box when it cannot be combined
+    assert "Only in one branch" in page
+
+    # she ticks one subject and picks one teacher; both branches are rebuilt together
+    r = client.post("/combine", data={"sem": 5, "combine": "operating systems",
+                                      "teacher_operating systems": "Prof. Test Zubin"}, follow_redirects=True)
+    assert "1 combined across branches" in flashes(r.get_data(as_text=True))
+    conn = db(client)
+    rows = conn.execute("SELECT branch, day, period, room, teacher, students FROM sessions WHERE combo IS NOT NULL").fetchall()
+    assert {r["branch"] for r in rows} == {AIML, CYBER}
+    assert len({(r["day"], r["period"], r["room"], r["teacher"]) for r in rows}) == 1
+    assert sum(len(json.loads(r["students"])) for r in rows) == 35
+    for b in (AIML, CYBER):
+        client.post("/branch", data={"branch": b})
+        assert "tag-combined" in client.get("/timetable?sem=5").get_data(as_text=True)
+
+    # the limit in Settings: lower than 35 means it is no longer offered or combined
+    from rise import db as rdb
+    rdb.set_setting("combine_limit", 30, conn)
+    assert "Too many: 35 is over 30" in client.get("/combine?sem=5").get_data(as_text=True)
+    client.post("/timetable/make")
+    assert conn.execute("SELECT COUNT(*) FROM sessions WHERE combo IS NOT NULL").fetchone()[0] == 0
+    rdb.set_setting("combine_limit", 40, conn)
+    client.post("/timetable/make")
+
+    # moving a combined class moves it in both branches
+    sid = conn.execute("SELECT id FROM sessions WHERE combo IS NOT NULL LIMIT 1").fetchone()[0]
+    client.post("/timetable/move", data={"session_id": sid, "day": 0, "period": 0, "room": "Hall 1"})
+    assert {tuple(r) for r in conn.execute("SELECT day, period, room FROM sessions WHERE combo IS NOT NULL")} == {(0, 0, "Hall 1")}
+    client.post("/timetable/make")
+
+    # downloads have a Branch column and list both branches' students
+    client.post("/branch", data={"branch": CYBER})
+    wb = openpyxl.load_workbook(io.BytesIO(client.get("/timetable/lists/5.xlsx").data))
+    text = " ".join(str(v) for row in wb["By subject"].iter_rows(values_only=True) for v in row if v)
+    assert "Branch" in text and "AI & ML" in text and "Combined" in text
+    wb = openpyxl.load_workbook(io.BytesIO(client.get("/timetable/sem/5.xlsx").data))
+    text = " ".join(str(v) for row in wb["Sem 5"].iter_rows(values_only=True) for v in row if v)
+    assert "[Combined]" in text and "Branch" in text
+
+    # attendance: one card with both branches' students, saved to both rows
+    client.post("/timetable/check")
+    st = conn.execute("SELECT status FROM timetable_state").fetchone()[0]
+    if st == "checked":
+        client.post("/timetable/save")
+        day, _ = conn.execute("SELECT day, period FROM sessions WHERE combo IS NOT NULL").fetchone()
+        date = dt.date(2026, 12, 21) + dt.timedelta(days=day)  # 21 Dec 2026 is a Monday
+        sid = conn.execute("SELECT id FROM sessions WHERE combo IS NOT NULL AND branch=?", (CYBER,)).fetchone()[0]
+        page = client.get(f"/attendance?date={date}").get_data(as_text=True)
+        assert "Combined" in page and "both branches" in page
+        client.post("/attendance/save", data={"date": date.isoformat(), "session_id": sid})
+        assert conn.execute("SELECT COUNT(DISTINCT session_id) FROM attendance").fetchone()[0] == 2
+    conn.close()
+
+
+def test_one_week_per_teacher_across_branches(client):
+    """The same teacher in both branches is never booked twice, and E in one file blocks R in the other."""
+    setup_both(client)
+    conn = db(client)
+    # make the AI & ML Sem 3 Data Structures teacher also teach Cyber Sem 3 Data Structures
+    t = conn.execute("SELECT teacher, grid FROM faculty WHERE branch=? AND sem=3 AND subject='Data Structures'",
+                     (AIML,)).fetchone()
+    other = conn.execute("SELECT teacher, grid FROM faculty WHERE branch=? AND sem=3 AND subject='Data Structures'",
+                         (CYBER,)).fetchone()
+    # her week in the Cyber file: R where she is R in either file, E where she has E in the AI & ML file
+    merged = "".join("E" if a == "E" else ("R" if "R" in (a, b) else "F") for a, b in zip(t["grid"], other["grid"]))
+    conn.execute("UPDATE faculty SET teacher=?, grid=? WHERE branch=? AND sem=3 AND subject='Data Structures'",
+                 (t["teacher"], merged, CYBER))
+    conn.commit()
+    client.post("/timetable/make")
+    mine = conn.execute("SELECT day, period FROM sessions WHERE teacher=?", (t["teacher"],)).fetchall()
+    assert len(mine) >= 2
+    assert len(set(map(tuple, mine))) == len(mine)          # never two classes at once
+    for d, p in mine:
+        assert t["grid"][d * 8 + p] != "E"                  # never in a period she is engaged in any file
+    from rise import scheduler
+    assert not any(" also has " in p for ps in scheduler.clashes(conn).values() for p in ps)
+    page = client.get("/combine?sem=3").get_data(as_text=True)
+    assert "Teachers in more than one branch" in page and t["teacher"] in page
+    conn.close()
+
+
+def test_remove_branch(client):
+    setup_both(client)
+    client.post("/settings/branch", data={"name": "CSE (Data Science)"})
+    # no data: removed at once
+    client.post("/settings/branch/remove", data={"name": "CSE (Data Science)"})
+    conn = db(client)
+    branches = lambda: json.loads(conn.execute("SELECT value FROM settings WHERE key='branches'").fetchone()[0])  # noqa: E731
+    assert "CSE (Data Science)" not in branches()
+    # with data: a warning naming what will go, and DELETE must be typed
+    page = client.post("/settings/branch/remove", data={"name": CYBER}).get_data(as_text=True)
+    assert "Type DELETE" in page and "student record" in page
+    assert CYBER in branches()
+    client.post("/settings/branch/remove", data={"name": CYBER, "confirm": "delete"})
+    assert CYBER in branches()
+    client.post("/settings/branch/remove", data={"name": CYBER, "confirm": "DELETE"})
+    assert CYBER not in branches()
+    assert conn.execute("SELECT COUNT(*) FROM students WHERE branch=?", (CYBER,)).fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM students WHERE branch=?", (AIML,)).fetchone()[0] > 0
+    # the last branch cannot be removed
+    r = client.post("/settings/branch/remove", data={"name": AIML, "confirm": "DELETE"}, follow_redirects=True)
+    assert "last branch cannot be removed" in r.get_data(as_text=True)
+    assert branches() == [AIML]
+    conn.close()
+
+
+def test_cutoff_typed_in_marks(client):
+    from rise import selection
+    assert selection.rule_text("best2", 40, 30) == "Best 2 of 3 CIEs below 12 of 30 (40%)"
+    setup_full(client)
+    page = client.get("/settings").get_data(as_text=True)
+    assert 'name="out_of_3" value="50"' in page             # most used max in the Sem 3 file
+    assert 'name="cutoff_marks_3" value="20"' in page       # 40% of 50
+    client.post("/settings", data={"rule_3": "best2", "cutoff_marks_3": "12", "out_of_3": "30",
+                                   "min_size": "3", "max_size": "40", "two_sessions_from": "16",
+                                   "good_attendance": "75", "combine_limit": "40"})
+    conn = db(client)
+    rules = json.loads(conn.execute("SELECT value FROM settings WHERE key='rules'").fetchone()[0])
+    assert rules["3"]["cutoff"] == 40 and rules["3"]["out_of"] == 30
+    page = client.get("/settings").get_data(as_text=True)
+    assert 'name="out_of_3" value="30"' in page and 'data-maxes="50,30"' in page
+    sid = conn.execute("SELECT id FROM subjects WHERE sem=3 LIMIT 1").fetchone()[0]
+    assert "below 12 of 30 (40%)" in client.get(f"/students?sem=3&subject={sid}").get_data(as_text=True)
+    conn.close()
+
+
+def test_online_copy_starts_empty():
+    """The PythonAnywhere file must not switch on demo data: the website starts empty, like the real app."""
+    with open(os.path.join(ROOT, "deploy", "pythonanywhere_wsgi.py"), encoding="utf-8") as fh:
+        code = fh.read()
+    assert "RISE_DATA_DIR" in code
+    assert 'environ["RISE_DEMO"]' not in code and "environ['RISE_DEMO']" not in code

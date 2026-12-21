@@ -1,5 +1,6 @@
-"""Online demo: fills an empty database with the FAKE sample files and walks the whole flow once,
-so visitors see a finished example (lists confirmed, timetable saved, two weeks of attendance)."""
+"""Demo mode (RISE_DEMO=1, off by default): fills an empty database with the FAKE sample files and walks
+the whole flow once (lists confirmed, timetable saved, two weeks of attendance). The online test copy does
+NOT use it: it starts empty, like the real app."""
 import datetime as dt
 import os
 import random
@@ -22,41 +23,41 @@ def _load(conn, branch, folder, marks_file):
 
 
 def seed(conn):
-    settings = db.get_settings(conn)
     today = dt.date.today()
     start = today - dt.timedelta(days=14)
     db.set_setting("start_date", start.isoformat(), conn)
     settings = db.get_settings(conn)
     rng = random.Random(5)
-    for branch, folder in FOLDERS.items():
-        if not os.path.isdir(os.path.join(SAMPLE, folder)):
-            continue
-        # 1) marks after CIE 1 and 2, confirm the lists (snapshot)
-        _load(conn, branch, folder, "student_marks_cie1_cie2.xlsx")
-        sems = sorted({r[0] for r in conn.execute("SELECT DISTINCT sem FROM students WHERE branch=?", (branch,))})
-        for sem in sems:
+    branches = [b for b, f in FOLDERS.items() if os.path.isdir(os.path.join(SAMPLE, f))]
+    # 1) marks after CIE 1 and 2, confirm the lists (snapshot)
+    for branch in branches:
+        _load(conn, branch, FOLDERS[branch], "student_marks_cie1_cie2.xlsx")
+        for sem in sorted({r[0] for r in conn.execute("SELECT DISTINCT sem FROM students WHERE branch=?", (branch,))}):
             for sub in selection.subjects(conn, branch, sem):
                 rows, _ = selection.pick_list(conn, sub, settings)
                 selection.confirm(conn, sub, settings, [r["student"]["id"] for r in rows if r["picked"]])
-        # 2) timetable: build, fix what could not be placed, check, save
-        scheduler.build(conn, branch, sems, settings, {}, seed=1)
-        st = scheduler.state(conn, branch)
-        if st["unplaced"]:
-            ov = {str(u["subject_id"]): 1 for u in st["unplaced"]}
-            scheduler.build(conn, branch, sems, settings, ov, seed=1)
-            while scheduler.state(conn, branch)["unplaced"]:
-                scheduler.move_to_direct(conn, branch, 0)
-        scheduler.run_check(conn, branch, sems)
-        scheduler.save(conn, branch)
-        # 3) two weeks of attendance
+    # 2) one timetable for every branch: build, fix what could not be placed, check, save
+    sems = sorted({r[0] for r in conn.execute("SELECT DISTINCT sem FROM students")})
+    scheduler.build(conn, branches, sems, settings, {}, seed=1)
+    st = scheduler.state(conn)
+    if st["unplaced"]:
+        ov = {str(i): 1 for u in st["unplaced"] for i in u["subject_ids"]}
+        scheduler.build(conn, branches, sems, settings, ov, seed=1)
+        while scheduler.state(conn)["unplaced"]:
+            scheduler.move_to_direct(conn, 0)
+    scheduler.run_check(conn, sems)
+    scheduler.save(conn)
+    # 3) two weeks of attendance
+    for branch in branches:
         day = start
         while day < today:
             for c in attendance.classes_on(conn, branch, day):
-                present = {s for s in c["students"] if rng.random() < 0.82}
-                attendance.save(conn, c["id"], day, present, c["students"])
+                present = {s for s in c["all_students"] if rng.random() < 0.82}
+                attendance.save_class(conn, c["id"], day, present)
             day += dt.timedelta(days=1)
-        # 4) CIE 3 marks arrive: upload the full marks file (the snapshot stays)
-        _load(conn, branch, folder, "student_marks_all_cies.xlsx")
+    # 4) CIE 3 marks arrive: upload the full marks file (the snapshot stays)
+    for branch in branches:
+        _load(conn, branch, FOLDERS[branch], "student_marks_all_cies.xlsx")
 
 
 def seed_if_empty():

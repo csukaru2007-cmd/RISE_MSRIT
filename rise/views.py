@@ -56,6 +56,12 @@ def sems_present(conn, b):
     return [s for s in term_sems() if s in have]
 
 
+def build_sems(conn):
+    """Semesters of this term that have data in any branch: one timetable covers them all."""
+    have = set(db.sems_with_data(conn))
+    return [x for x in term_sems() if x in have]
+
+
 def int_arg(name, default=None):
     try:
         return int(request.values.get(name))
@@ -275,7 +281,7 @@ def upload_confirm(kind):
         skipped = len(res["errors"])
         flash(f"{KINDS[kind]['title']} saved." + (f" {skipped} row(s) with errors were left out." if skipped else ""), "ok")
         if kind != "marks" and scheduler.state(conn, b)["status"] in ("checked", "saved"):
-            scheduler.mark_edited(conn, b)
+            scheduler.mark_edited(conn)
             flash("The timetable needs a new check because the teachers' or classes' weeks changed.", "warn")
     os.unlink(pending_path(b, kind))
     return redirect(url_for("rise.uploads") + f"#card-{kind}")
@@ -323,7 +329,7 @@ def students():
     rule = s["rules"][str(sem)]
     done = selection.cies_done(conn, b, sem)
     ctx.update(subjects=subs, subject=subject, counts=counts, rule=rule,
-               rule_text=selection.rule_text(rule["rule"], rule["cutoff"]),
+               rule_text=selection.rule_text(rule["rule"], rule["cutoff"], selection.out_of(conn, sem, rule)),
                warning=selection.rule_warning(rule["rule"], done))
     if subject is None:
         return render_template("students.html", **ctx)
@@ -354,8 +360,8 @@ def students_confirm():
     selection.confirm(conn, sub, S(), ids)
     conn.execute("DELETE FROM remedial_draft WHERE subject_id=?", (sub["id"],))
     conn.commit()
-    if scheduler.state(conn, branch())["status"] != "none":
-        scheduler.mark_edited(conn, branch())
+    if scheduler.state(conn)["status"] != "none":
+        scheduler.mark_edited(conn)
         flash("Remedial list changed: press Make timetable again so the timetable includes it.", "warn")
     flash(f"Remedial list for {sub['name']} confirmed: {len(ids)} student{'s' if len(ids) != 1 else ''}. "
           f"Their scores right now are saved as their previous % for the CIE 3 check.", "ok")
@@ -409,17 +415,18 @@ def students_add_subject():
 
 def ask_teacher_text(conn, b, u):
     """A ready message asking the teacher for R periods when the sections are free."""
-    if not u.get("sections"):
+    keys = u.get("section_keys") or []
+    if not keys:
         return ""
-    grids = [r["grid"] for r in conn.execute(
-        f"SELECT grid FROM sections WHERE branch=? AND sem=? AND section IN ({','.join('?' * len(u['sections']))})",
-        (b, u["sem"], *u["sections"]))]
+    grids = [r["grid"] for bk, sec in keys for r in conn.execute(
+        "SELECT grid FROM sections WHERE branch=? AND sem=? AND section=?", (bk, u["sem"], sec))]
     free = [i for i in range(config.N_SLOTS) if all(g[i] == "F" for g in grids)]
     when = ", ".join(config.slot_label(i // config.N_PERIODS, i % config.N_PERIODS) for i in free[:8]) or "none"
     who = " / ".join(u["teachers"]) or "Teacher"
-    return (f"Dear {who}, for the {u['label']} remedial class (Sem {u['sem']}, sections {', '.join(u['sections'])}) "
-            f"I could not find a free period. The sections are free at: {when}. Could you mark one of these "
-            f"as R (free for remedial) in your timetable?")
+    kind = "combined " if u.get("combined") else ""
+    return (f"Dear {who}, for the {u['label']} {kind}remedial class (Sem {u['sem']}, sections "
+            f"{', '.join(u['sections'])}) I could not find a free period. The sections are free at: {when}. "
+            f"Could you mark one of these as R (free for remedial) in your timetable?")
 
 
 @bp.route("/timetable")
@@ -435,7 +442,7 @@ def timetable():
     sem = int_arg("sem")
     if sem not in tab_sems:
         sem = tab_sems[0] if tab_sems else None
-    clash = scheduler.clashes(conn, b) if all_sessions else {}
+    clash = scheduler.clashes(conn) if all_sessions else {}
     grid = {}
     for se in all_sessions:
         if se["sem"] == sem:
@@ -448,32 +455,35 @@ def timetable():
         auto = 2 if r["n"] >= s["two_sessions_from"] else 1
         cur = st["overrides"].get(str(r["id"]), auto)
         panel.append({"id": r["id"], "name": r["name"], "sem": r["sem"], "n": r["n"], "count": cur, "auto": auto})
-    rooms = sorted({x["classroom"] for x in conn.execute("SELECT classroom FROM sections WHERE branch=?", (b,))})
-    unplaced = [dict(u, index=i, ask=ask_teacher_text(conn, b, u)) for i, u in enumerate(st["unplaced"])]
-    has_attendance = conn.execute("SELECT 1 FROM attendance a JOIN sessions se ON se.id=a.session_id "
-                                  "WHERE se.branch=? LIMIT 1", (b,)).fetchone() is not None
+    rooms = sorted({x["classroom"] for x in conn.execute("SELECT classroom FROM sections")})
+    unplaced = [dict(u, ask=ask_teacher_text(conn, b, u)) for u in st["unplaced"]]
+    has_attendance = conn.execute("SELECT 1 FROM attendance LIMIT 1").fetchone() is not None
     return render_template("timetable.html", title="Timetable", st=st, sems=sems, tab_sems=tab_sems, sem=sem,
                            grid=grid, clash=clash, panel=panel, rooms=rooms, unplaced=unplaced,
                            direct=st["direct"], n_sessions=len(all_sessions), has_attendance=has_attendance,
-                           sem_sessions=[se for se in all_sessions if se["sem"] == sem])
+                           sem_sessions=[se for se in all_sessions if se["sem"] == sem],
+                           n_combined=len({se["combo"] for se in all_sessions if se["combo"]}),
+                           other_branches=[x for x in s["branches"] if x != b])
 
 
 def _rebuild(overrides=None):
+    """Build the timetable of every branch and semester of the term together."""
     conn = db.get_db()
-    b = branch()
-    sems = sems_present(conn, b)
+    sems = build_sems(conn)
     if overrides is None:
-        overrides = scheduler.state(conn, b)["overrides"]
+        overrides = scheduler.state(conn)["overrides"]
     if not sems:
         flash("Upload the student marks first.", "warn")
-        return
-    res = scheduler.build(conn, b, sems, S(), overrides)
+        return False
+    res = scheduler.build(conn, S()["branches"], sems, S(), overrides)
     if res["groups"] == 0 and res["direct"] == 0 and res["unplaced"] == 0:
         flash("No confirmed remedial lists yet. Confirm them on the Students page first.", "warn")
-        return
-    flash(f"Timetable made for Sem {', '.join(map(str, sems))}: {res['placed']} classes placed, "
+        return False
+    comb = f", {res['combined']} combined across branches" if res["combined"] else ""
+    flash(f"Timetable made for every branch, Sem {', '.join(map(str, sems))}: {res['placed']} classes placed{comb}, "
           f"{res['unplaced']} couldn't be placed, {res['direct']} for the teacher to handle directly.",
           "ok" if not res["unplaced"] else "warn")
+    return True
 
 
 @bp.route("/timetable/make", methods=["POST"])
@@ -484,7 +494,7 @@ def timetable_make():
 
 @bp.route("/timetable/reschedule", methods=["POST"])
 def timetable_reschedule():
-    overrides = {}
+    overrides = dict(scheduler.state(db.get_db())["overrides"])
     for k, v in request.form.items():
         if k.startswith("n_"):
             try:
@@ -502,8 +512,8 @@ def timetable_move():
     if not (0 <= day < config.N_DAYS and 0 <= period < config.N_PERIODS):
         abort(400)
     room = (request.form.get("room") or "").strip() or "Room to be fixed"
-    scheduler.move_session(conn, branch(), int_arg("session_id"), day, period, room)
-    flash("Class moved. Press Submit for check again.", "ok")
+    scheduler.move_session(conn, int_arg("session_id"), day, period, room)
+    flash("Class moved (a combined class moves in both branches). Press Submit for check again.", "ok")
     return redirect(url_for("rise.timetable", sem=int_arg("sem")))
 
 
@@ -512,7 +522,7 @@ def timetable_place():
     conn = db.get_db()
     day, period = int_arg("day", 0), int_arg("period", 0)
     room = (request.form.get("room") or "").strip() or "Room to be fixed"
-    if scheduler.place_unplaced(conn, branch(), int_arg("index", -1), day, period, room):
+    if scheduler.place_unplaced(conn, int_arg("index", -1), day, period, room):
         flash("Class placed by hand. Red means it clashes; Submit for check shows what is wrong.", "ok")
     return redirect(url_for("rise.timetable", sem=int_arg("sem")))
 
@@ -520,18 +530,19 @@ def timetable_place():
 @bp.route("/timetable/reduce", methods=["POST"])
 def timetable_reduce():
     conn = db.get_db()
-    st = scheduler.state(conn, branch())
+    st = scheduler.state(conn)
     i = int_arg("index", -1)
     if 0 <= i < len(st["unplaced"]):
         ov = dict(st["overrides"])
-        ov[str(st["unplaced"][i]["subject_id"])] = 1
+        for sid in st["unplaced"][i]["subject_ids"]:
+            ov[str(sid)] = 1
         _rebuild(ov)
     return redirect(url_for("rise.timetable", sem=int_arg("sem")))
 
 
 @bp.route("/timetable/direct", methods=["POST"])
 def timetable_direct():
-    scheduler.move_to_direct(db.get_db(), branch(), int_arg("index", -1))
+    scheduler.move_to_direct(db.get_db(), int_arg("index", -1))
     flash("Moved to Teacher to handle directly.", "ok")
     return redirect(url_for("rise.timetable", sem=int_arg("sem")))
 
@@ -539,19 +550,65 @@ def timetable_direct():
 @bp.route("/timetable/check", methods=["POST"])
 def timetable_check():
     conn = db.get_db()
-    ok, _ = scheduler.run_check(conn, branch(), sems_present(conn, branch()))
-    flash("All checks passed. You can save the timetable now." if ok else
+    ok, _ = scheduler.run_check(conn, build_sems(conn))
+    flash("All checks passed for every branch. You can save the timetable now." if ok else
           "Some checks failed. Fix the red items, then Submit for check again.", "ok" if ok else "error")
     return redirect(url_for("rise.timetable", sem=int_arg("sem")) + "#check")
 
 
 @bp.route("/timetable/save", methods=["POST"])
 def timetable_save():
-    if scheduler.save(db.get_db(), branch()):
-        flash("Timetable saved. Attendance can be marked from today.", "ok")
+    if scheduler.save(db.get_db()):
+        flash("Timetable saved for every branch. Attendance can be marked from today.", "ok")
     else:
         flash("Submit for check first. Save works only after every check is green.", "error")
     return redirect(url_for("rise.timetable", sem=int_arg("sem")))
+
+
+# ------------------------------------------------------------------ combine branches
+
+@bp.route("/combine")
+def combine():
+    conn = db.get_db()
+    s = S()
+    sems = build_sems(conn)
+    sem = int_arg("sem")
+    if sem not in sems:
+        sem = sems[0] if sems else None
+    rows = scheduler.combine_candidates(conn, s["branches"], sem, s) if sem else []
+    shared = [r for r in rows if len(r["branches"]) > 1]
+    single = [r for r in rows if len(r["branches"]) == 1]
+    return render_template("combine.html", title="Combine branches", sems=sems, sem=sem, shared=shared,
+                           single=single, weeks=scheduler.teacher_weeks(conn, sems) if sems else [],
+                           st=scheduler.state(conn))
+
+
+@bp.route("/combine", methods=["POST"])
+def combine_save():
+    conn = db.get_db()
+    s = S()
+    sem = int_arg("sem")
+    if sem not in build_sems(conn):
+        abort(400)
+    keep = [c for c in s.get("combined", []) if int(c["sem"]) != sem]
+    rows = {r["key"]: r for r in scheduler.combine_candidates(conn, s["branches"], sem, s)}
+    picked = []
+    for key in request.form.getlist("combine"):
+        r = rows.get(key)
+        if not r or not r["ok"]:
+            continue
+        teacher = request.form.get(f"teacher_{key}") or ""
+        if teacher not in r["all_teachers"]:
+            teacher = r["all_teachers"][0] if len(r["all_teachers"]) == 1 else ""
+        if not teacher:
+            flash(f"Pick one teacher for {r['name']}: it was not combined.", "warn")
+            continue
+        picked.append({"sem": sem, "subject": key, "teacher": teacher})
+    db.set_setting("combined", keep + picked, conn)
+    names = ", ".join(rows[p["subject"]]["name"] for p in picked)
+    flash(f"Sem {sem}: combining {names}." if picked else f"Sem {sem}: no subjects combined.", "ok")
+    _rebuild()
+    return redirect(url_for("rise.combine", sem=sem))
 
 
 @bp.route("/timetable/all.xlsx")
@@ -584,7 +641,7 @@ def attendance_page():
     s = S()
     day = attendance.parse_date(request.args.get("date"))
     classes = attendance.classes_on(conn, b, day)
-    _, per_student = attendance.percentages(conn, b, s["start_date"])
+    _, per_student = attendance.percentages(conn, None, s["start_date"])
     before_start = bool(s["start_date"]) and day.isoformat() < s["start_date"]
     return render_template("attendance.html", title="Attendance", day=day, classes=classes,
                            per_student={k: attendance.pct(v) for k, v in per_student.items()},
@@ -600,9 +657,9 @@ def attendance_save():
     se = conn.execute("SELECT * FROM sessions WHERE id=? AND branch=?", (sid, branch())).fetchone()
     if se is None:
         abort(404)
-    all_ids = json.loads(se["students"])
+    all_ids = [i for r in attendance.siblings(conn, sid) for i in json.loads(r["students"])]
     present = {int(x) for x in request.form.getlist("present")}
-    attendance.save(conn, sid, day, present, all_ids)
+    attendance.save_class(conn, sid, day, present)
     flash(f"Attendance saved: {len(present & set(all_ids))} of {len(all_ids)} present.", "ok")
     return redirect(url_for("rise.attendance_page", date=day.isoformat()) + f"#class-{sid}")
 
@@ -636,8 +693,15 @@ def settings_page():
         warnings[sem] = selection.rule_warning(s["rules"][str(sem)]["rule"], selection.cies_done(conn, b, sem))
     other = config.term_sems("even" if s["term"] == "odd" else "odd")
     old_data = [x for x in db.sems_with_data(conn) if x in other]
+    cut = {}
+    for sem in config.term_sems(s["term"]):
+        r = s["rules"][str(sem)]
+        o = selection.out_of(conn, sem, r)
+        cut[sem] = {"out_of": o, "marks": selection.marks_for(r["cutoff"], o),
+                    "maxes": selection.sem_maxes(conn, sem), "auto": not r.get("out_of")}
+    branch_info = {x: db.branch_data(x, conn) for x in s["branches"]}
     return render_template("settings.html", title="Settings", warnings=warnings, old_data=old_data,
-                           data_dir=config.data_dir())
+                           data_dir=config.data_dir(), cut=cut, branch_info=branch_info)
 
 
 @bp.route("/settings", methods=["POST"])
@@ -647,12 +711,19 @@ def settings_save():
     rules = s["rules"]
     for sem in range(1, 9):
         r = request.form.get(f"rule_{sem}")
-        c = request.form.get(f"cutoff_{sem}")
         if r in config.RULES:
             rules[str(sem)]["rule"] = r
-        try:
-            if c is not None:
-                rules[str(sem)]["cutoff"] = min(100.0, max(0.0, float(c)))
+        try:  # the cutoff is typed in marks out of a max, and stored as a %
+            m = request.form.get(f"cutoff_marks_{sem}")
+            o = request.form.get(f"out_of_{sem}")
+            if m is not None and o is not None:
+                o = float(o)
+                if o > 0:
+                    rules[str(sem)]["cutoff"] = round(min(100.0, max(0.0, 100.0 * float(m) / o)), 2)
+                    auto = selection.sem_maxes(conn, sem)
+                    rules[str(sem)]["out_of"] = 0 if auto and o == auto[0] else o
+            elif request.form.get(f"cutoff_{sem}") is not None:
+                rules[str(sem)]["cutoff"] = min(100.0, max(0.0, float(request.form.get(f"cutoff_{sem}"))))
         except ValueError:
             pass
     db.set_setting("rules", rules, conn)
@@ -670,6 +741,7 @@ def settings_save():
     db.set_setting("max_size", max_size, conn)
     db.set_setting("two_sessions_from", number("two_sessions_from", 1, 500, s["two_sessions_from"]), conn)
     db.set_setting("good_attendance", number("good_attendance", 1, 100, s["good_attendance"]), conn)
+    db.set_setting("combine_limit", number("combine_limit", 2, 500, s["combine_limit"]), conn)
     start = request.form.get("start_date", "")
     if start:
         try:
@@ -709,6 +781,32 @@ def settings_branch():
     if name and name not in s["branches"]:
         db.set_setting("branches", s["branches"] + [name])
         flash(f"Branch {name} added. Pick it in the branch switch at the top.", "ok")
+    return redirect(url_for("rise.settings_page"))
+
+
+@bp.route("/settings/branch/remove", methods=["POST"])
+def settings_branch_remove():
+    """Remove a branch: at once when it has no data, else after a warning and typing DELETE."""
+    conn = db.get_db()
+    s = S()
+    name = request.form.get("name")
+    if name not in s["branches"]:
+        return redirect(url_for("rise.settings_page"))
+    if len(s["branches"]) == 1:
+        flash("RISE needs at least one branch, so the last branch cannot be removed.", "error")
+        return redirect(url_for("rise.settings_page"))
+    info = db.branch_data(name, conn)
+    has_data = any(info.values())
+    if has_data and request.form.get("confirm") != "DELETE":
+        if request.form.get("confirm") is not None:
+            flash("Type DELETE in the box to confirm.", "error")
+        return render_template("confirm_branch.html", title="Settings", name=name, info=info)
+    db.delete_branch(name, conn)
+    if session.get("branch") == name:
+        session.pop("branch", None)
+    flash(f"Branch {name} removed" + (" with all its data." if has_data else "."), "ok")
+    if has_data and scheduler.state(conn)["status"] != "none":
+        flash("Press Make timetable again so the other branches' timetable is rebuilt without it.", "warn")
     return redirect(url_for("rise.settings_page"))
 
 

@@ -21,8 +21,8 @@
     <div class="class-row">
       <div class="period-badge"><b>{{ config.PERIODS[c.period][0] }}</b><span>{{ config.PERIODS[c.period][1] }}</span></div>
       <div class="class-main">
-        <div class="class-title">{{ c.group_label }}</div>
-        <div class="muted">Sem {{ c.sem }} · {{ c.teacher }} · {{ c.room }} · {{ c.students|length }} students
+        <div class="class-title">{{ c.group_label }}{% if c.combined %} <span class="tag-combined">Combined</span>{% endif %}</div>
+        <div class="muted">Sem {{ c.sem }} · {{ c.teacher }} · {{ c.room }} · {{ c.student_rows|length }} students
           {% if c.status == 'cancelled' %} · <b>cancelled</b>{% elif c.status == 'holiday' %} · <b>holiday</b>{% elif c.marked %} · attendance marked{% endif %}</div>
       </div>
       <a class="btn btn-blue press" href="{{ url_for('rise.attendance_page', date=today.isoformat()) }}#class-{{ c.id }}">Mark attendance</a>

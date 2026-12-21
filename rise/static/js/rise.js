@@ -156,4 +156,29 @@
     input.addEventListener("input", upd);
     upd();
   });
+
+  // Cutoff typed in marks: show the % live, and what the same % means for other maxes.
+  function fmt(x) { return String(Math.round(x * 100) / 100); }
+  document.querySelectorAll("[data-cutoff]").forEach(function (row) {
+    var m = row.querySelector("[data-cut-marks]"), o = row.querySelector("[data-cut-max]");
+    var out = row.querySelector("[data-cut-pct]");
+    var note = row.nextElementSibling && row.nextElementSibling.hasAttribute("data-cut-note") ? row.nextElementSibling : null;
+    var same = note ? note.querySelector("[data-cut-same]") : null;
+    var maxes = note && note.getAttribute("data-maxes") ? note.getAttribute("data-maxes").split(",").map(Number) : [];
+    function upd() {
+      var mv = parseFloat(m.value), ov = parseFloat(o.value);
+      if (isNaN(mv) || isNaN(ov) || ov <= 0) { out.textContent = "—"; if (same) same.textContent = ""; return; }
+      var pct = Math.min(100, Math.max(0, 100 * mv / ov));
+      out.textContent = fmt(pct) + "%";
+      if (same) {
+        var all = maxes.slice();
+        if (all.indexOf(ov) < 0) all.push(ov);
+        all.sort(function (a, b) { return a - b; });
+        same.textContent = all.length > 1 ? "Same " + fmt(pct) + "% for every subject: " +
+          all.map(function (x) { return fmt(pct * x / 100) + " of " + fmt(x); }).join(", ") : "";
+      }
+    }
+    m.addEventListener("input", upd); o.addEventListener("input", upd);
+    upd();
+  });
 })();

@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="#run-it-on-the-coordinators-laptop-windows">Download RISE.exe</a> ·
-  <a href="#online-demo-for-friends">Online demo</a> ·
+  <a href="#online-test-copy-for-friends">Online test copy</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#about-me">About me</a>
 </p>
@@ -30,7 +30,7 @@
 4. [How it works](#how-it-works) (rules, timetable builder, checks)
 5. [Run it on the coordinator's laptop (Windows)](#run-it-on-the-coordinators-laptop-windows)
 6. [Run it from the code (any computer)](#run-it-from-the-code-any-computer)
-7. [Online demo for friends](#online-demo-for-friends)
+7. [Online test copy for friends](#online-test-copy-for-friends)
 8. [Data, privacy and backups](#data-privacy-and-backups)
 9. [Testing](#testing)
 10. [Project structure](#project-structure)
@@ -48,7 +48,8 @@
 |---|---|---|
 | **Upload** | Fills the 3 Excel templates (student marks, faculty, class timetable) and drops them in | Checks every row, lists mistakes with sheet + row + column, saves only after **Confirm and save** |
 | **Pick students** | Reviews the list, ticks or unticks, adds students or subjects by hand | Picks everyone below the cutoff using the semester's rule, then saves each student's **previous %** (their score right now) on **Confirm remedial list** |
-| **Timetable** | Presses **Make timetable**, moves classes if needed, presses **Submit for check**, then **Save** | Builds the week for every semester of the term at once, only in free periods, with no clashes, and checks 6 rules |
+| **Combine** | Ticks the subjects both branches have that should be one class | Shows what can be combined (same teacher, pick 1 teacher, too many, only in one branch) and rebuilds both timetables |
+| **Timetable** | Presses **Make timetable**, moves classes if needed, presses **Submit for check**, then **Save** | Builds the week for every branch and semester of the term at once, only in free periods, with no teacher ever booked twice, and checks 6 rules |
 | **Attendance** | Opens the day, unticks absent students, saves | Keeps each student's attendance % |
 | **Results** | Picks a semester / section / subject | Shows stats, the **CIE 3 improvement check**, charts, weakest subjects and an **Excel report** |
 
@@ -71,9 +72,10 @@ There is **no login and no password**: RISE runs only on the coordinator's own l
 1. **Settings.** Choose the current term (Odd = Sem 1, 3, 5, 7 · Even = Sem 2, 4, 6, 8), the rule and cutoff for each semester, class sizes and the remedial start date.
 2. **Uploads.** Download each template, fill it, drop it back. Fix the errors RISE lists, or save only the correct rows.
 3. **Students.** For each semester and subject, check the picked students, add anyone by hand, then **Confirm remedial list**.
-4. **Timetable.** **Make timetable** → fix anything in *Couldn't place* → **Submit for check** → when every line is green, **Save timetable**. Download the student lists and the timetables in Excel.
-5. **Attendance.** Every class day, mark who came. Mark cancelled classes and holidays so they don't count.
-6. **After CIE 3.** Upload the marks file again. Home shows who **crossed the cutoff**, who **improved but is still below**, and who **did not change**, split by attendance.
+4. **Combine (optional).** Press **⇄ Combine** beside the branches, tick the shared subjects to teach as one class, pick one teacher where the branches have different ones, then **Save and rebuild both timetables**.
+5. **Timetable.** **Make timetable** → fix anything in *Couldn't place* → **Submit for check** → when every line is green, **Save timetable**. Download the student lists and the timetables in Excel.
+6. **Attendance.** Every class day, mark who came. Mark cancelled classes and holidays so they don't count.
+7. **After CIE 3.** Upload the marks file again. Home shows who **crossed the cutoff**, who **improved but is still below**, and who **did not change**, split by attendance.
 
 ---
 
@@ -87,13 +89,13 @@ There is **no login and no password**: RISE runs only on the coordinator's own l
 |---|---|
 | ![Timetable](docs/screenshots/timetable.png) | ![Attendance](docs/screenshots/attendance.png) |
 
-| Settings |
-|---|
-| ![Settings](docs/screenshots/settings.png) |
+| Combine branches | Settings |
+|---|---|
+| ![Combine](docs/screenshots/combine.png) | ![Settings](docs/screenshots/settings.png) |
 
 *All names and marks in the screenshots are fake sample data.*
 
-**Every page** has the top bar (Ramaiah logo, RISE, Home · Uploads · Students · Timetable · Attendance, and the Settings gear), the page title, the **branch switch** (CSE (AI & ML) | CSE (Cyber Security)) and the **term badge**.
+**Every page** has the top bar (Ramaiah logo, RISE, Home · Uploads · Students · Timetable · Attendance, and the Settings gear), the page title, the **branch switch** (CSE (AI & ML) | CSE (Cyber Security) | **⇄ Combine**) and the **term badge**.
 
 ### Home
 - **Next step** banner that always tells the coordinator what to do now.
@@ -120,13 +122,22 @@ Three cards (Student marks, Faculty, Class timetable). Each has *Download templa
 - **Couldn't place:** *Pick a slot*, *Ask teacher for R periods* (a ready message to copy), *Reduce to 1*, *Give to teacher directly*.
 - **Teacher to handle directly** list.
 - **Submit for check** shows the checklist; **Save timetable** stays off until it is all green.
-- **Student lists (Excel)** (by subject, by teacher, by section, whole semester, each student) and **Download Sem N timetable (Excel)**.
+- **Student lists (Excel)** (by subject, by teacher, by section, whole semester, each student) and **Download Sem N timetable (Excel)**, both with a **Branch** column.
+- A combined class shows a yellow **Combined** tag in each branch's grid; moving it moves it in both branches.
+
+### Combine branches
+- Opened with **⇄ Combine** in the branch switch. One tab per semester.
+- Each subject that both branches have: the teacher(s) and remedial count in each branch, the total and a status: **Can combine · same teacher**, **Can combine · pick 1 teacher**, **Too many: N is over 40**, or **Only in one branch**.
+- A tick box appears only where combining is possible. Nothing is combined unless the coordinator ticks it.
+- **Save and rebuild both timetables** (yellow) saves the ticks and rebuilds every branch's timetable together.
+- **Teachers in more than one branch or semester**: each one's remedial classes this week and whether anything clashes.
+- Attendance for a combined class is marked once, in one card with both branches' students.
 
 ### Attendance
 Date picker (an earlier date can be used to mark a missed day), the day's classes, everyone ticked present by default with each student's attendance %, *Class cancelled*, *Whole day is a holiday* and *Save attendance*.
 
 ### Settings
-Current term (switching asks whether to delete last term's data), rule + cutoff per semester, class sizes and sessions, remedial start date, good-attendance level, branches (+ Add branch), **Backup** (*Download backup* / *Restore from backup*) and the **Danger zone** (*Delete last term's data*, needs typing DELETE).
+Current term (switching asks whether to delete last term's data), rule + cutoff per semester (typed in marks: *Cutoff [12] out of [30] marks = 40%*), class sizes and sessions, remedial start date, good-attendance level, the combine limit (default 40), branches (+ Add branch, **Remove**: at once if the branch has no data, otherwise a warning naming what will be deleted and typing DELETE; the last branch can't be removed), **Backup** (*Download backup* / *Restore from backup*) and the **Danger zone** (*Delete last term's data*, needs typing DELETE).
 
 ---
 
@@ -159,7 +170,7 @@ The templates are in [`rise/xlsx_templates/`](rise/xlsx_templates) and can be do
 | Best 2 of 3 CIEs | average of the best two (or the only one so far) |
 | CIE 1 only / CIE 2 only / CIE 3 only | that CIE (a yellow warning shows if it hasn't happened yet) |
 
-4. Score **below the cutoff** → picked. The coordinator can untick anyone or add anyone by hand.
+4. Score **below the cutoff** → picked. The cutoff is **typed in marks** in Settings, e.g. *Cutoff 12 out of 30 marks = 40%*. “Out of” starts as the max used most in that semester's marks file and can be changed. RISE keeps it as a %, so the same 40% is used for a subject with another max (12 of 30, 20 of 50). The rule chip reads *Best 2 of 3 CIEs below 12 of 30 (40%)*. The coordinator can untick anyone or add anyone by hand.
 5. **Confirm remedial list** saves each student's score at that moment as their **previous %**.
 
 ### 4.3 The CIE 3 improvement check
@@ -181,8 +192,9 @@ Each result is split into **attendance ≥ 75 %** and **below 75 %** (the level 
 3. A class can only go in a period where **the subject's teacher marked R** and **every section of its students is F**.
 4. Placing: **hardest groups first** (fewest possible periods), no teacher or student in two places, a group meets **at most once a day**, the **least busy day** is preferred. **300 different orders** are tried and the best result is kept.
 5. **Room:** the classroom of one of the students' sections, or the next free section's room if that one is taken.
-6. **All semesters of the term are built together.** A saved timetable of the other branch counts as busy for its teachers and rooms.
-7. Anything that can't be placed is listed with the reason, and with ways to fix it.
+6. **All branches and semesters of the term are built together**, so there is **one week per teacher**. The same teacher name in two files means the same person, and a period counts as R only if the teacher has no E for it in **any** faculty file. A teacher, a room or a student is never in two places.
+7. **Combined classes** (ticked on the Combine page): both branches' students of a subject in one class, if the total is at most the **combine limit** (default 40). The class needs a period where the chosen teacher has R and every section of both branches is free.
+8. Anything that can't be placed is listed with the reason, and with ways to fix it.
 
 ### 4.5 Submit for check: the 6 rules
 - ✓ No teacher is booked twice
@@ -192,7 +204,7 @@ Each result is split into **attendance ≥ 75 %** and **below 75 %** (the level 
 - ✓ Every subject has all its sessions
 - ✓ The teacher-to-handle-directly list is complete
 
-**Save timetable** only works when all six are green. Any later change (moving a class, a new list, a new faculty file) sends it back for a new check.
+The check covers **every branch** at once, and **Save timetable** only works when all six are green. Any later change (moving a class, a new list, a new faculty file) sends it back for a new check.
 
 ### 4.6 College day
 | P1 | P2 | break | P3 | P4 | P5 | P6 | P7 | P8 |
@@ -241,9 +253,12 @@ To try it with fake data on your own computer: `RISE_DEMO=1 RISE_DATA_DIR=./demo
 
 ---
 
-## 7. Online demo for friends
+<a id="online-test-copy-for-friends"></a>
+## 7. Online test copy for friends
 
-The demo runs on **PythonAnywhere** (free) at **https://whitehat2007.pythonanywhere.com** and uses **only the fake files in [`sample_data/`](sample_data)**. It shows a yellow *Demo* banner and has a *Reset demo* button. Real student data never goes online.
+The online test copy runs on **PythonAnywhere** (free) at **https://whitehat2007.pythonanywhere.com**. It **starts empty, exactly like the final app**: no demo banner and no data filled in. Testers download the templates on the Uploads page (or use the **fake** files in [`sample_data/`](sample_data)) and upload them. There is no login, so anyone with the link sees what was uploaded: **never upload real student data there**.
+
+(Demo mode with pre-filled fake data still exists for trying RISE on your own computer: start it with `RISE_DEMO=1`.)
 
 Step-by-step setup: **[docs/DEPLOY_PYTHONANYWHERE.md](docs/DEPLOY_PYTHONANYWHERE.md)**.
 
@@ -277,6 +292,11 @@ python -m pytest -q
 - attendance save, class cancelled, class back on;
 - CIE 3 upload keeps the previous % and fills the improvement check; charts only for one semester;
 - Settings: rule warning, term switch with delete, backup → restore, a bad backup file is refused, add branch, branches are kept apart;
+- **combine:** statuses (pick 1 teacher, too many, only in one branch), no tick box when it can't be combined, a ticked subject becomes one class in both branches at the same time, room and teacher, the combine limit, moving a combined class moves both, downloads have a Branch column, attendance is saved to both branches;
+- **one week per teacher:** a teacher in both branches is never booked twice and never placed in a period she has E in any file;
+- **remove a branch:** no data → removed at once; with data → warning + DELETE; the last branch can't be removed;
+- **cutoff in marks:** “out of” auto-fills from the marks file, 12 of 30 is saved as 40%, the rule chip shows “below 12 of 30 (40%)”;
+- the online copy's WSGI file does not switch on demo data;
 - demo mode seeds both branches with a saved timetable and attendance, and *Reset demo* works.
 
 Fake sample files are made from the real templates by [`tools/make_sample_data.py`](tools/make_sample_data.py) (every name, including the “Dr. Test …” teachers, is made up).
@@ -292,19 +312,19 @@ RISE_MSRIT/
 ├── rise/
 │   ├── __init__.py            app setup
 │   ├── config.py              periods, days, terms, rules, default settings, data folder
-│   ├── db.py                  SQLite tables, settings, delete term data
+│   ├── db.py                  SQLite tables, settings, delete term data, remove a branch
 │   ├── excel_import.py        read + check the 3 Excel files, save after Confirm
 │   ├── selection.py           scores, rules, remedial list, previous %
-│   ├── scheduler.py           timetable builder, clashes, Submit-for-check rules
+│   ├── scheduler.py           timetable builder (all branches, combined classes), clashes, checks
 │   ├── attendance.py          marking, cancelled/holiday, attendance %
 │   ├── reports.py             stats, CIE 3 check, charts, weakest subjects
 │   ├── excel_export.py        timetable, student lists and report downloads
 │   ├── views.py               every page and button
-│   ├── demo.py                online demo data
+│   ├── demo.py                demo mode (RISE_DEMO=1) fake data
 │   ├── templates/             HTML pages (Jinja)
 │   ├── static/                CSS, JS, fonts, logos
 │   └── xlsx_templates/        the 3 empty Excel templates
-├── sample_data/               FAKE Excel files for testing and the demo
+├── sample_data/               FAKE Excel files for testing
 ├── tools/make_sample_data.py  makes the fake files from the templates
 ├── tests/test_flow.py         end-to-end tests
 ├── deploy/pythonanywhere_wsgi.py
@@ -328,6 +348,9 @@ RISE_MSRIT/
 | **R periods** chosen by teachers | remedial classes go only where the teacher has agreed to take them |
 | **Previous % saved at Confirm** | lets RISE show later whether the remedial classes helped |
 | **Submit for check before Save** | a saved timetable is always clash-free |
+| **One timetable for all branches** | a teacher who teaches in both branches has one week; combined classes need both branches built together |
+| **Combining is ticked by hand**, never automatic | the coordinator decides which shared subjects become one class |
+| **Cutoff typed in marks, kept as a %** | teachers think in marks (12 of 30); a % works for every max |
 
 ---
 

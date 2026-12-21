@@ -39,12 +39,14 @@ RULES = {
 DEFAULT_SETTINGS = {
     "term": "odd",
     "branches": DEFAULT_BRANCHES,
-    "rules": {str(s): {"rule": "avg3" if s == 1 else "best2", "cutoff": 40} for s in range(1, 9)},
+    "rules": {str(s): {"rule": "avg3" if s == 1 else "best2", "cutoff": 40, "out_of": 0} for s in range(1, 9)},
     "min_size": 3,
     "max_size": 40,
     "two_sessions_from": 16,
     "start_date": "",
     "good_attendance": 75,
+    "combine_limit": 40,  # a shared subject is combined only if both branches together fit
+    "combined": [],       # [{sem, subject, teacher}] ticked on the Combine page
 }
 
 

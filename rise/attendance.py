@@ -1,5 +1,6 @@
 """Marking remedial class attendance and working out each student's %."""
 import datetime as dt
+import json
 from collections import defaultdict
 
 from . import scheduler
@@ -12,8 +13,19 @@ def parse_date(text):
         return dt.date.today()
 
 
-def timetable_saved(conn, branch):
-    return scheduler.state(conn, branch)["status"] == "saved"
+def timetable_saved(conn, branch=None):
+    return scheduler.state(conn)["status"] == "saved"
+
+
+def siblings(conn, session_id):
+    """The session rows of one class: one row, or one per branch for a combined class."""
+    row = conn.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
+    if row is None:
+        return []
+    if not row["combo"]:
+        return [row]
+    return conn.execute("SELECT * FROM sessions WHERE combo=? AND day=? AND period=? ORDER BY branch",
+                        (row["combo"], row["day"], row["period"])).fetchall()
 
 
 def classes_on(conn, branch, day):
@@ -29,16 +41,32 @@ def classes_on(conn, branch, day):
                               (s["id"], iso)).fetchone()
         marks = {r["student_id"]: r["present"] for r in conn.execute(
             "SELECT student_id, present FROM attendance WHERE session_id=? AND date=?", (s["id"], iso))}
-        q = ",".join("?" * len(s["students"])) or "NULL"
-        studs = conn.execute(f"SELECT * FROM students WHERE id IN ({q}) ORDER BY section, roll",
-                             s["students"]).fetchall()
+        ids = list(s["students"])
+        s["partners"] = []
+        if s["combined"]:  # a combined class: one card with every branch's students
+            for p in siblings(conn, s["id"]):
+                if p["id"] != s["id"]:
+                    s["partners"].append(p["branch"])
+                    ids += json.loads(p["students"])
+                    marks.update({r["student_id"]: r["present"] for r in conn.execute(
+                        "SELECT student_id, present FROM attendance WHERE session_id=? AND date=?", (p["id"], iso))})
+        q = ",".join("?" * len(ids)) or "NULL"
+        studs = conn.execute(f"SELECT * FROM students WHERE id IN ({q}) ORDER BY branch, section, roll",
+                             ids).fetchall()
         s["student_rows"] = studs
+        s["all_students"] = ids
         s["status"] = status["status"] if status else "open"
         s["marked"] = bool(marks)
         s["present"] = marks
         out.append(s)
     out.sort(key=lambda s: (s["period"], s["sem"], s["group_label"]))
     return out
+
+
+def save_class(conn, session_id, day, present_ids):
+    """Save one class's attendance; a combined class is marked once and saved to each branch's row."""
+    for row in siblings(conn, session_id):
+        save(conn, row["id"], day, present_ids, json.loads(row["students"]))
 
 
 def save(conn, session_id, day, present_ids, all_ids):
@@ -55,6 +83,7 @@ def save(conn, session_id, day, present_ids, all_ids):
 def set_status(conn, session_ids, day, status):
     """status: 'cancelled' or 'holiday' (no attendance counted) or 'open' to undo."""
     iso = day.isoformat()
+    session_ids = {r["id"] for x in session_ids for r in siblings(conn, x)}
     for sid in session_ids:
         if status == "open":
             conn.execute("DELETE FROM class_days WHERE session_id=? AND date=?", (sid, iso))
@@ -74,7 +103,7 @@ def percentages(conn, branch, start_date=""):
         "SELECT a.student_id, a.present, a.date, se.subject_id FROM attendance a "
         "JOIN sessions se ON se.id = a.session_id "
         "JOIN class_days cd ON cd.session_id = a.session_id AND cd.date = a.date AND cd.status = 'held' "
-        "WHERE se.branch=?", (branch,)).fetchall()
+        "WHERE ? IS NULL OR se.branch=?", (branch, branch)).fetchall()
     per_subject = defaultdict(lambda: [0, 0])
     per_student = defaultdict(lambda: [0, 0])
     for r in rows:

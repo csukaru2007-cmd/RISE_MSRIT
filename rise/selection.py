@@ -27,8 +27,48 @@ def score(pcts, rule):
     raise ValueError(rule)
 
 
-def rule_text(rule, cutoff):
-    return f"{config.RULES[rule]} below {cutoff:g}%"
+def _n(x):
+    x = round(float(x), 2)
+    return f"{x:g}"
+
+
+def marks_for(cutoff, out_of):
+    """The cutoff % as marks out of a max: 40% of 30 -> 12."""
+    return round(cutoff * out_of / 100.0, 2)
+
+
+def rule_text(rule, cutoff, out_of=None):
+    """'Best 2 of 3 CIEs below 12 of 30 (40%)', or with no max known '... below 40%'."""
+    if out_of:
+        return f"{config.RULES[rule]} below {_n(marks_for(cutoff, out_of))} of {_n(out_of)} ({_n(cutoff)}%)"
+    return f"{config.RULES[rule]} below {_n(cutoff)}%"
+
+
+def sem_maxes(conn, sem):
+    """Max marks used in this semester's marks files (every branch), most used first."""
+    count = {}
+    for r in conn.execute("SELECT max1, max2, max3 FROM subjects WHERE sem=?", (sem,)):
+        for v in r:
+            if v:
+                count[float(v)] = count.get(float(v), 0) + 1
+    return [m for m, _ in sorted(count.items(), key=lambda kv: (-kv[1], kv[0]))]
+
+
+def out_of(conn, sem, rule_settings):
+    """'Out of' shown beside the cutoff: the teacher's own choice, else the most used max (30 if none yet)."""
+    if rule_settings.get("out_of"):
+        return float(rule_settings["out_of"])
+    maxes = sem_maxes(conn, sem)
+    return maxes[0] if maxes else 30.0
+
+
+def same_for_every(conn, sem, cutoff):
+    """'Same 40% for every subject: 12 of 30, 20 of 50' (only when the maxes differ)."""
+    maxes = sorted(sem_maxes(conn, sem))
+    if len(maxes) < 2:
+        return ""
+    parts = ", ".join(f"{_n(marks_for(cutoff, m))} of {_n(m)}" for m in maxes)
+    return f"Same {_n(cutoff)}% for every subject: {parts}"
 
 
 def cies_done(conn, branch, sem):
