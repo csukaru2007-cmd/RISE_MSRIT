@@ -358,7 +358,7 @@ def students_confirm():
         scheduler.mark_edited(conn, branch())
         flash("Remedial list changed: press Make timetable again so the timetable includes it.", "warn")
     flash(f"Remedial list for {sub['name']} confirmed: {len(ids)} student{'s' if len(ids) != 1 else ''}. "
-          f"Their scores right now are saved as the snapshot for the CIE 3 check.", "ok")
+          f"Their scores right now are saved as their previous % for the CIE 3 check.", "ok")
     return redirect(url_for("rise.students", sem=sub["sem"], subject=sub["id"]))
 
 

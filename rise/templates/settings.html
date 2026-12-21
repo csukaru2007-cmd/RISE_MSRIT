@@ -48,7 +48,7 @@
 
 <section class="card" aria-label="Backup">
   <h2>Backup</h2>
-  <p class="muted">One file with everything: students, marks, lists and snapshots, timetables, attendance and settings. Keep a copy on a pen drive or Google Drive. Restore puts everything back exactly as it was in that file (on this laptop or a new one).</p>
+  <p class="muted">One file with everything: students, marks, remedial lists with previous %, timetables, attendance and settings. Keep a copy on a pen drive or Google Drive. Restore puts everything back exactly as it was in that file (on this laptop or a new one).</p>
   <div class="actions">
     <a class="btn btn-blue press" href="{{ url_for('rise.backup') }}">Download backup</a>
     <form method="post" action="{{ url_for('rise.restore') }}" enctype="multipart/form-data" class="actions">

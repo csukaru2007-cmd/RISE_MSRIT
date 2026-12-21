@@ -116,7 +116,7 @@ def pick_list(conn, subject, settings):
         elif sid in added or (sid in conf and conf[sid]["source"] == "manual"):
             reason = "Added by hand"
         elif sid in conf and conf[sid]["snapshot"] is not None and r["score"] is not None:
-            reason = f"Was {conf[sid]['snapshot']:g}% when confirmed, now {r['score']:g}%"
+            reason = f"Previous {conf[sid]['snapshot']:g}%, now {r['score']:g}%"
         else:
             reason = f"Score {r['score']:g}%" if r["score"] is not None else "No marks yet"
         picked = (sid in conf) if conf else True

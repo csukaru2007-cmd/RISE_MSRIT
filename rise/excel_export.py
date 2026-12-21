@@ -1,51 +1,185 @@
-"""Excel downloads: timetables, student lists and the results report."""
+"""Excel downloads: timetables, student lists and the results report.
+
+Every sheet uses the same look as the RISE upload templates: Arial, a title
+block (Ramaiah purple, orange subtitle, grey info line), dark navy table
+headers with white text, blue section bands, thin grey borders, no gridlines,
+fixed column widths so every table on a sheet lines up.
+"""
+import datetime as dt
 import io
+import math
 from collections import defaultdict
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
-from . import attendance, config, reports, scheduler
+from . import attendance, config, db, reports, scheduler
 
-NAVY = "10264D"
-BLUE = "2457D6"
-PALE = "DCEBFF"
-YELLOW = "FFD24A"
-THIN = Side(style="thin", color="B9D2FF")
-BOX = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
-HEAD_FONT = Font(bold=True, color="FFFFFF", name="Calibri", size=11)
-HEAD_FILL = PatternFill("solid", fgColor=NAVY)
-WRAP = Alignment(wrap_text=True, vertical="top")
+# colours from the upload templates
+PURPLE = "361C6B"
+ORANGE = "E54A21"
+GREY = "7F7F7F"
+NAVY = "1F3864"
+BLUE = "2E75B6"
+PALE_BLUE = "DDEBF7"
+PALE_YELLOW = "FFF2CC"
+PALE_GREEN = "E2EFDA"
+PALE_RED = "F8CBAD"
+LINE = "BFBFBF"
+
+FONT = "Arial"
+GRID = Side(style="thin", color=LINE)
+WHITE_LINE = Side(style="thin", color="FFFFFF")
+BOX = Border(left=GRID, right=GRID, top=GRID, bottom=GRID)
+HEAD_BOX = Border(left=WHITE_LINE, right=WHITE_LINE, top=WHITE_LINE, bottom=WHITE_LINE)
 CENTER = Alignment(horizontal="center", vertical="center", wrap_text=True)
+LEFT = Alignment(horizontal="left", vertical="center", wrap_text=True, indent=1)
 
 
-def _title(ws, text, sub=""):
-    ws["A1"] = text
-    ws["A1"].font = Font(bold=True, size=14, color=NAVY)
-    if sub:
-        ws["A2"] = sub
-        ws["A2"].font = Font(italic=True, color="4A5F86")
-    return 4
+def _fill(color):
+    return PatternFill("solid", fgColor=color)
 
 
-def _table(ws, top, headers, rows, widths=None):
-    for c, h in enumerate(headers, 1):
-        cell = ws.cell(top, c, h)
-        cell.font, cell.fill, cell.alignment, cell.border = HEAD_FONT, HEAD_FILL, CENTER, BOX
-    for r, row in enumerate(rows, top + 1):
-        for c, v in enumerate(row, 1):
-            cell = ws.cell(r, c, v)
-            cell.border = BOX
-            cell.alignment = WRAP
-            if (r - top) % 2 == 0:
-                cell.fill = PatternFill("solid", fgColor="F3F8FF")
-    for c, w in enumerate(widths or [], 1):
-        ws.column_dimensions[get_column_letter(c)].width = w
-    return top + len(rows) + 2
+class Sheet:
+    """Writes one sheet top to bottom with fixed columns."""
+
+    def __init__(self, wb, name, widths, title, info):
+        self.ws = wb.create_sheet(name[:31])
+        self.ws.sheet_view.showGridLines = False
+        # prints on A4 landscape, one page wide
+        self.ws.page_setup.orientation = "landscape"
+        self.ws.page_setup.paperSize = self.ws.PAPERSIZE_A4
+        self.ws.page_setup.fitToWidth = 1
+        self.ws.page_setup.fitToHeight = 0
+        self.ws.sheet_properties.pageSetUpPr.fitToPage = True
+        self.ws.print_options.horizontalCentered = True
+        self.n = len(widths)
+        for i, w in enumerate(widths, 1):
+            self.ws.column_dimensions[get_column_letter(i)].width = w
+        self.row = 1
+        self._line("Ramaiah Institute of Technology", Font(name=FONT, size=16, bold=True, color=PURPLE), 26)
+        self._line(f"RISE · Remedial Classes · {title}", Font(name=FONT, size=12, bold=True, color=ORANGE), 20)
+        stamp = dt.datetime.now().strftime("%d %b %Y, %I:%M %p")
+        self._line(f"{info}  |  Downloaded {stamp}", Font(name=FONT, size=10, color=GREY), 18)
+        self.row += 1
+
+    def _line(self, text, font, height):
+        ws = self.ws
+        ws.merge_cells(start_row=self.row, start_column=1, end_row=self.row, end_column=self.n)
+        c = ws.cell(self.row, 1, text)
+        c.font = font
+        c.alignment = Alignment(horizontal="left", vertical="center")
+        ws.row_dimensions[self.row].height = height
+        self.row += 1
+
+    def width(self, first, last):
+        return sum(self.ws.column_dimensions[get_column_letter(c)].width or 10 for c in range(first, last + 1))
+
+    def fit(self, row, cells, minimum=18, per_line=14):
+        """Row height so wrapped text is never cut: cells = [(text, first_col, last_col)]."""
+        lines = 1
+        for text, a, b in cells:
+            chars = max(4, self.width(a, b) * 1.05 - 2)
+            n = sum(max(1, math.ceil(len(part) / chars)) for part in str(text).split("\n"))
+            lines = max(lines, n)
+        self.ws.row_dimensions[row].height = max(minimum, per_line * lines + 4)
+
+    def band(self, text, color=BLUE, cols=None):
+        """A coloured heading across the table below it (or the whole sheet)."""
+        ws = self.ws
+        cols = cols or self.n
+        ws.merge_cells(start_row=self.row, start_column=1, end_row=self.row, end_column=cols)
+        for col in range(1, cols + 1):
+            ws.cell(self.row, col).fill = _fill(color)
+            ws.cell(self.row, col).border = HEAD_BOX
+        c = ws.cell(self.row, 1, text)
+        c.font = Font(name=FONT, size=11, bold=True, color="FFFFFF")
+        c.alignment = LEFT
+        ws.row_dimensions[self.row].height = 22
+        self.row += 1
+
+    def note(self, text, cols=None):
+        ws = self.ws
+        cols = cols or self.n
+        ws.merge_cells(start_row=self.row, start_column=1, end_row=self.row, end_column=cols)
+        c = ws.cell(self.row, 1, text)
+        c.font = Font(name=FONT, size=10, italic=True, color=GREY)
+        c.alignment = LEFT
+        self.fit(self.row, [(text, 1, cols)])
+        self.row += 1
+
+    def table(self, headers, rows, left=(), fills=None, freeze=False, row_height=None, span_last=False):
+        """headers: list of str. left: column indexes (0-based) aligned left.
+        fills: optional function(row_values) -> colour for the row.
+        span_last: the last header/value spans to the sheet's last column."""
+        ws = self.ws
+        last_end = self.n if span_last else len(headers)
+        for i, h in enumerate(headers):
+            col = i + 1
+            c = ws.cell(self.row, col, h)
+            c.font = Font(name=FONT, size=10, bold=True, color="FFFFFF")
+            c.fill = _fill(NAVY)
+            c.alignment = CENTER
+            c.border = HEAD_BOX
+        if span_last and last_end > len(headers):
+            ws.merge_cells(start_row=self.row, start_column=len(headers), end_row=self.row, end_column=last_end)
+            for col in range(len(headers), last_end + 1):
+                ws.cell(self.row, col).fill = _fill(NAVY)
+        self.fit(self.row, [(h, i + 1, i + 1) for i, h in enumerate(headers)], minimum=30)
+        if freeze:
+            ws.freeze_panes = ws.cell(self.row + 1, 1)
+        self.row += 1
+        if not rows:
+            self.note("Nothing to show yet.", cols=last_end)
+        for values in rows:
+            color = fills(values) if fills else None
+            for i, v in enumerate(values):
+                col = i + 1
+                c = ws.cell(self.row, col, "—" if v is None else v)
+                c.font = Font(name=FONT, size=10)
+                c.alignment = LEFT if i in left else CENTER
+                c.border = BOX
+                if isinstance(v, float):
+                    c.number_format = "0.0"
+                if color:
+                    c.fill = _fill(color)
+            if span_last and last_end > len(values):
+                ws.merge_cells(start_row=self.row, start_column=len(values), end_row=self.row, end_column=last_end)
+                for col in range(len(values), last_end + 1):
+                    ws.cell(self.row, col).border = BOX
+            cells = [(v if v is not None else "", i + 1, i + 1) for i, v in enumerate(values)]
+            if span_last and last_end > len(values):
+                cells[-1] = (cells[-1][0], len(values), last_end)
+            if row_height:
+                ws.row_dimensions[self.row].height = row_height
+            else:
+                self.fit(self.row, cells)
+            self.row += 1
+        self.row += 1
+
+    def pairs(self, items):
+        """Label / value rows (for summaries)."""
+        ws = self.ws
+        for label, value in items:
+            a = ws.cell(self.row, 1, label)
+            a.font = Font(name=FONT, size=10, bold=True, color=NAVY)
+            a.fill = _fill(PALE_BLUE)
+            a.alignment = LEFT
+            a.border = BOX
+            b = ws.cell(self.row, 2, "—" if value is None else value)
+            b.font = Font(name=FONT, size=11, bold=True)
+            b.alignment = CENTER
+            b.border = BOX
+            self.fit(self.row, [(label, 1, 1)], minimum=20)
+            self.row += 1
+        self.row += 1
 
 
 def _bytes(wb):
+    if not wb.sheetnames:
+        Sheet(wb, "RISE", [60], "Nothing yet", "No data for this download yet").note(
+            "There is nothing to download yet.")
     buf = io.BytesIO()
     wb.save(buf)
     buf.seek(0)
@@ -59,140 +193,176 @@ def _student_map(conn, ids):
     return {r["id"]: r for r in conn.execute(f"SELECT * FROM students WHERE id IN ({q})", list(ids))}
 
 
+def _when(s):
+    name, start, end = config.PERIODS[s["period"]]
+    return f"{config.DAYS[s['day']]} · {name} ({start}–{end})"
+
+
+def _status_text(conn, branch):
+    st = scheduler.state(conn, branch)["status"]
+    return {"saved": "Saved timetable", "checked": "Checked, not saved yet",
+            "built": "Draft: not checked yet", "none": "No timetable yet"}[st]
+
+
 # ------------------------------------------------------------------ timetable
 
-def _grid_sheet(ws, conn, branch, sem):
+TT_WIDTHS = [16] + [22] * config.N_PERIODS  # Day + P1..P8; the class list below uses the same columns
+
+
+def _timetable_sheet(wb, conn, branch, sem):
     rows = scheduler.sessions(conn, branch, sem)
-    top = _title(ws, f"{branch} · Sem {sem} · Remedial timetable",
-                 "Each box: subject, teacher, room, sections")
-    ws.cell(top, 1, "Day").font = HEAD_FONT
-    ws.cell(top, 1).fill = HEAD_FILL
-    ws.cell(top, 1).border = BOX
-    for p, (name, start, end) in enumerate(config.PERIODS):
-        cell = ws.cell(top, p + 2, f"{name}\n{start}-{end}")
-        cell.font, cell.fill, cell.alignment, cell.border = HEAD_FONT, HEAD_FILL, CENTER, BOX
-        ws.column_dimensions[get_column_letter(p + 2)].width = 24
-    ws.column_dimensions["A"].width = 12
-    ws.row_dimensions[top].height = 32
+    sh = Sheet(wb, f"Sem {sem}", TT_WIDTHS, f"Remedial timetable · Sem {sem}",
+               f"{branch}  |  Sem {sem}  |  {_status_text(conn, branch)}")
+    ws = sh.ws
+    sh.band("Weekly grid · each box shows subject, teacher, room and sections")
+    # header: Day | P1 9:00-9:55 | ...
+    heads = ["Day"] + [f"{n}\n{a}–{b}" for n, a, b in config.PERIODS]
+    for i, h in enumerate(heads, 1):
+        c = ws.cell(sh.row, i, h)
+        c.font = Font(name=FONT, size=10, bold=True, color="FFFFFF" if i == 1 else NAVY)
+        c.fill = _fill(NAVY if i == 1 else PALE_BLUE)
+        c.alignment = CENTER
+        c.border = HEAD_BOX
+    ws.row_dimensions[sh.row].height = 32
+    ws.freeze_panes = ws.cell(sh.row + 1, 2)
+    sh.row += 1
     by_slot = defaultdict(list)
     for s in rows:
         by_slot[(s["day"], s["period"])].append(s)
     for d, day in enumerate(config.DAYS):
-        r = top + 1 + d
-        c0 = ws.cell(r, 1, day)
-        c0.font, c0.border, c0.alignment = Font(bold=True, color=NAVY), BOX, CENTER
-        ws.row_dimensions[r].height = 64
+        c = ws.cell(sh.row, 1, day)
+        c.font = Font(name=FONT, size=10, bold=True, color="FFFFFF")
+        c.fill = _fill(NAVY)
+        c.alignment = CENTER
+        c.border = HEAD_BOX
+        lines = 2
         for p in range(config.N_PERIODS):
             items = by_slot.get((d, p), [])
-            text = "\n\n".join(f"{s['group_label']}\n{s['teacher']} · {s['room']}\nSec {', '.join(s['sections'])}"
+            text = "\n\n".join(f"{s['group_label']}\n{s['teacher']}\n{s['room']} · Sec {', '.join(s['sections'])}"
                                for s in items)
-            cell = ws.cell(r, p + 2, text)
-            cell.border, cell.alignment = BOX, CENTER
+            cell = ws.cell(sh.row, p + 2, text or None)
+            cell.font = Font(name=FONT, size=9, bold=False, color=NAVY)
+            cell.alignment = CENTER
+            cell.border = BOX
             if items:
-                cell.fill = PatternFill("solid", fgColor=PALE)
-    ws.freeze_panes = ws.cell(top + 1, 2)
-    st = scheduler.state(conn, branch)
-    direct = [d for d in st["direct"] if d["sem"] == sem]
-    if direct:
-        top = top + 8
-        ws.cell(top, 1, "Teacher to handle directly").font = Font(bold=True, color=NAVY, size=12)
-        _table(ws, top + 1, ["Subject", "Teacher", "Students", "Why"],
-               [[d["subject"], d["teacher"], d["students"], d["why"]] for d in direct])
+                cell.fill = _fill(PALE_GREEN)
+                lines = max(lines, 4 * len(items) + (len(items) - 1))
+        ws.row_dimensions[sh.row].height = max(46, 13 * lines)
+        sh.row += 1
+    sh.row += 1
+
+    sh.band("Class list")
+    sh.table(["Day", "Period", "Time", "Subject", "Teacher", "Room", "Sections", "Students", "Sessions a week"],
+             [[config.DAYS[s["day"]], config.PERIODS[s["period"]][0],
+               f"{config.PERIODS[s['period']][1]}–{config.PERIODS[s['period']][2]}", s["group_label"], s["teacher"],
+               s["room"], ", ".join(s["sections"]), len(s["students"]),
+               sum(1 for x in rows if x["group_key"] == s["group_key"])] for s in rows],
+             left=(3, 4))
+
+    direct = [d for d in scheduler.state(conn, branch)["direct"] if d["sem"] == sem]
+    sh.band("Teacher to handle directly (too few students for a class)")
+    sh.table(["Subject", "Teacher", "Students", "Why"],
+             [[d["subject"], d["teacher"], d["students"], d["why"]] for d in direct],
+             left=(0, 1, 3), span_last=True)
+    return sh
 
 
 def timetable_workbook(conn, branch, sems):
     wb = Workbook()
     wb.remove(wb.active)
+    st = scheduler.state(conn, branch)
     for sem in sems:
-        if scheduler.sessions(conn, branch, sem) or any(d["sem"] == sem for d in scheduler.state(conn, branch)["direct"]):
-            _grid_sheet(wb.create_sheet(f"Sem {sem}"), conn, branch, sem)
-    if not wb.sheetnames:
-        ws = wb.create_sheet("Timetable")
-        ws["A1"] = "No remedial timetable yet."
+        if scheduler.sessions(conn, branch, sem) or any(d["sem"] == sem for d in st["direct"]):
+            _timetable_sheet(wb, conn, branch, sem)
     return _bytes(wb)
 
 
 # ------------------------------------------------------------------ student lists
 
+LIST_WIDTHS = [8, 15, 28, 10, 30, 30, 14, 24]  # Roll, USN, Name, Section, Class, When, Room, Teacher
+
+
 def student_lists_workbook(conn, branch, sem):
     rows = scheduler.sessions(conn, branch, sem)
     ids = {sid for s in rows for sid in s["students"]}
     st = _student_map(conn, ids)
-    _, per_student = attendance.percentages(conn, branch)
-
-    def when(s):
-        return f"{config.DAYS[s['day']]} {config.PERIODS[s['period']][0]} ({config.PERIODS[s['period']][1]})"
-
+    _, per_student = attendance.percentages(conn, branch, db.get_settings(conn)["start_date"])
+    info = f"{branch}  |  Sem {sem}  |  {_status_text(conn, branch)}"
     wb = Workbook()
     wb.remove(wb.active)
-    headers = ["Roll", "USN", "Name", "Section"]
-    widths = [7, 14, 28, 9, 30, 22, 26, 14]
+    people_of = lambda s: sorted((st[i] for i in s["students"] if i in st),  # noqa: E731
+                                 key=lambda p: (p["section"], p["roll"] or 0))
 
-    # By subject
-    ws = wb.create_sheet("By subject")
-    top = _title(ws, f"{branch} · Sem {sem} · Students by subject")
+    # 1. By subject: one block per class
+    sh = Sheet(wb, "By subject", [10, 18, 36, 12], f"Student lists by subject · Sem {sem}", info)
     by_group = defaultdict(list)
     for s in rows:
         by_group[s["group_label"]].append(s)
+    if not by_group:
+        sh.note("No remedial classes in the timetable for this semester yet.")
     for label in sorted(by_group):
-        ss = by_group[label]
-        ws.cell(top, 1, label).font = Font(bold=True, size=12, color=BLUE)
-        ws.cell(top + 1, 1, f"Teacher: {ss[0]['teacher']} · " + " and ".join(f"{when(s)} in {s['room']}" for s in ss))
-        people = sorted((st[i] for i in ss[0]["students"] if i in st), key=lambda x: (x["section"], x["roll"]))
-        top = _table(ws, top + 2, headers, [[p["roll"], p["usn"], p["name"], p["section"]] for p in people], widths)
+        ss = sorted(by_group[label], key=lambda s: (s["day"], s["period"]))
+        sh.band(f"{label}   ·   {ss[0]['teacher']}   ·   {len(ss[0]['students'])} students")
+        sh.note("When: " + "   and   ".join(f"{_when(s)} in {s['room']}" for s in ss))
+        sh.table(["Roll", "USN", "Name", "Section"],
+                 [[p["roll"], p["usn"], p["name"], p["section"]] for p in people_of(ss[0])], left=(2,))
 
-    # By teacher
-    ws = wb.create_sheet("By teacher")
-    top = _title(ws, f"{branch} · Sem {sem} · Classes by teacher")
-    out = []
-    for s in sorted(rows, key=lambda s: (s["teacher"], s["day"], s["period"])):
-        out.append([s["teacher"], s["group_label"], when(s), s["room"], ", ".join(s["sections"]), len(s["students"])])
-    _table(ws, top, ["Teacher", "Class", "When", "Room", "Sections", "Students"], out, [24, 30, 26, 14, 12, 10])
+    # 2. By teacher: one table
+    sh = Sheet(wb, "By teacher", [26, 30, 30, 14, 12, 12], f"Classes by teacher · Sem {sem}", info)
+    sh.table(["Teacher", "Class", "When", "Room", "Sections", "Students"],
+             [[s["teacher"], s["group_label"], _when(s), s["room"], ", ".join(s["sections"]), len(s["students"])]
+              for s in sorted(rows, key=lambda s: (s["teacher"], s["day"], s["period"]))],
+             left=(0, 1, 2), freeze=True)
 
-    # By section
-    ws = wb.create_sheet("By section")
-    top = _title(ws, f"{branch} · Sem {sem} · Students by section")
+    # 3. By section: one block per section
+    sh = Sheet(wb, "By section", LIST_WIDTHS, f"Students by section · Sem {sem}", info)
     by_sec = defaultdict(list)
     for s in rows:
         for i in s["students"]:
             if i in st:
                 by_sec[st[i]["section"]].append((st[i], s))
+    if not by_sec:
+        sh.note("No remedial classes in the timetable for this semester yet.")
     for sec in sorted(by_sec):
-        ws.cell(top, 1, f"Section {sec}").font = Font(bold=True, size=12, color=BLUE)
-        items = sorted(by_sec[sec], key=lambda x: (x[0]["roll"], x[1]["day"], x[1]["period"]))
-        top = _table(ws, top + 1, headers + ["Class", "When", "Room"],
-                     [[p["roll"], p["usn"], p["name"], p["section"], s["group_label"], when(s), s["room"]]
-                      for p, s in items], widths)
+        items = sorted(by_sec[sec], key=lambda x: (x[0]["roll"] or 0, x[1]["day"], x[1]["period"]))
+        sh.band(f"Section {sec}   ·   {len({p['id'] for p, _ in items})} students")
+        sh.table(["Roll", "USN", "Name", "Section", "Class", "When", "Room", "Teacher"],
+                 [[p["roll"], p["usn"], p["name"], p["section"], s["group_label"], _when(s), s["room"], s["teacher"]]
+                  for p, s in items], left=(2, 4, 5, 7))
 
-    # Whole semester
-    ws = wb.create_sheet("Whole semester")
-    top = _title(ws, f"{branch} · Sem {sem} · Every remedial student")
+    # 4. Whole semester: one row per student
     count = defaultdict(int)
     for s in rows:
         for i in s["students"]:
             count[i] += 1
     people = sorted((st[i] for i in count), key=lambda x: x["roll"] or 0)
-    _table(ws, top, headers + ["Classes a week", "Attendance %"],
-           [[p["roll"], p["usn"], p["name"], p["section"], count[p["id"]],
-             attendance.pct(per_student.get(p["id"])) if per_student.get(p["id"]) else "—"] for p in people],
-           [7, 14, 28, 9, 15, 14])
+    sh = Sheet(wb, "Whole semester", [8, 15, 28, 10, 16, 16], f"Every remedial student · Sem {sem}", info)
+    sh.table(["Roll", "USN", "Name", "Section", "Classes a week", "Attendance %"],
+             [[p["roll"], p["usn"], p["name"], p["section"], count[p["id"]],
+               attendance.pct(per_student.get(p["id"]))] for p in people], left=(2,), freeze=True)
 
-    # Each student
-    ws = wb.create_sheet("Each student")
-    top = _title(ws, f"{branch} · Sem {sem} · Each student's remedial week")
+    # 5. Each student: their remedial week
     per = defaultdict(list)
     for s in rows:
         for i in s["students"]:
             per[i].append(s)
+    sh = Sheet(wb, "Each student", LIST_WIDTHS, f"Each student's remedial week · Sem {sem}", info)
     out = []
     for p in people:
         for s in sorted(per[p["id"]], key=lambda s: (s["day"], s["period"])):
-            out.append([p["roll"], p["usn"], p["name"], p["section"], s["group_label"], when(s), s["room"], s["teacher"]])
-    _table(ws, top, headers + ["Class", "When", "Room", "Teacher"], out, widths + [22])
+            out.append([p["roll"], p["usn"], p["name"], p["section"], s["group_label"], _when(s), s["room"], s["teacher"]])
+    sh.table(["Roll", "USN", "Name", "Section", "Class", "When", "Room", "Teacher"], out,
+             left=(2, 4, 5, 7), freeze=True)
     return _bytes(wb)
 
 
 # ------------------------------------------------------------------ report
+
+# Column A is wide for labels; the student table at the bottom sets the other widths.
+REPORT_WIDTHS = [28, 18, 18, 18, 30, 10, 10, 10, 10, 12, 12, 12, 13, 24]
+CAT_NAME = {"crossed": "Crossed the cutoff", "improved": "Improved, still below", "same": "No change or dropped"}
+CAT_FILL = {"Crossed the cutoff": PALE_GREEN, "Improved, still below": PALE_YELLOW, "No change or dropped": PALE_RED}
+
 
 def report_workbook(conn, branch, sems, settings, section=None, subject=None):
     wb = Workbook()
@@ -204,48 +374,46 @@ def report_workbook(conn, branch, sems, settings, section=None, subject=None):
             continue
         imp = reports.improvement(rows, good)
         stt = reports.stats(rows, imp)
-        ws = wb.create_sheet(f"Sem {sem}")
         rule = settings["rules"][str(sem)]
-        filt = " · ".join(x for x in [f"Section {section}" if section else "", subject or ""] if x)
-        top = _title(ws, f"{branch} · Sem {sem} · Results report",
-                     f"Rule: {config.RULES[rule['rule']]} below {rule['cutoff']:g}%" + (f" · {filt}" if filt else ""))
-        top = _table(ws, top, ["Students", "Below cutoff", "In remedial", "Attendance %", "Improved (CIE 3)"],
-                     [[stt["students"], stt["below"], stt["remedial"],
-                       stt["attendance"] if stt["attendance"] is not None else "—",
-                       f"{stt['improved']} of {stt['improved_of']}"]], [16, 16, 16, 16, 18])
-        t = imp["table"]
-        ws.cell(top, 1, "Improvement check (CIE 3 compared with the score when the list was confirmed)").font = \
-            Font(bold=True, color=NAVY, size=12)
-        top = _table(ws, top + 1, ["Result", f"Attendance ≥ {good}%", f"Attendance < {good}%"], [
-            ["Crossed the cutoff", t["crossed"]["good"], t["crossed"]["low"]],
-            ["Improved, still below", t["improved"]["good"], t["improved"]["low"]],
-            ["No change or dropped", t["same"]["good"], t["same"]["low"]],
-            ["Waiting for CIE 3", imp["waiting"], ""],
-        ])
-        ch = reports.charts(rows)
-        ws.cell(top, 1, "By section").font = Font(bold=True, color=NAVY, size=12)
-        top = _table(ws, top + 1, ["Section", "Below cutoff %", "CIE 1 avg %", "CIE 2 avg %", "CIE 3 avg %"],
-                     [[f["section"], f["pct"], *[c if c is not None else "—" for c in a["cies"]]]
-                      for f, a in zip(ch["fail"], ch["avg"])])
-        ws.cell(top, 1, "Weakest subjects").font = Font(bold=True, color=NAVY, size=12)
-        top = _table(ws, top + 1, ["Subject", "Below cutoff", "Of", "% below", "Average score %"],
-                     [[w["subject"], w["below"], w["of"], w["pct"], w["avg"]] for w in reports.weakest_subjects(rows, 50)])
-        ws.cell(top, 1, "Every student and subject").font = Font(bold=True, color=NAVY, size=12)
-        cat_name = {"crossed": "Crossed the cutoff", "improved": "Improved, still below", "same": "No change or dropped"}
-        cats = {(d["student_id"], d["subject_id"]): cat_name[d["cat"]] for d in imp["detail"]}
+        filt = "  |  ".join(x for x in [f"Section {section}" if section else "All sections",
+                                         subject or "All subjects"])
+        sh = Sheet(wb, f"Sem {sem}", REPORT_WIDTHS, f"Results report · Sem {sem}",
+                   f"{branch}  |  Sem {sem}  |  {filt}  |  Rule: {config.RULES[rule['rule']]} below {rule['cutoff']:g}%")
 
-        def v(x):
-            return "—" if x is None else x
-        _table(ws, top + 1, ["Roll", "USN", "Name", "Section", "Subject", "CIE 1 %", "CIE 2 %", "CIE 3 %",
-                             "Score %", "Below cutoff", "In remedial", "Snapshot %", "Attendance %", "CIE 3 result"],
-               [[r["roll"], r["usn"], r["name"], r["section"], r["subject"], v(r["pcts"][0]), v(r["pcts"][1]),
-                 v(r["pcts"][2]), v(r["score"]), "Yes" if r["weak"] else "", "Yes" if r["remedial"] else "",
-                 v(r["snapshot"]), v(r["att"]) if r["remedial"] else "",
-                 cats.get((r["student_id"], r["subject_id"]), "Waiting for CIE 3" if r["remedial"] else "")]
-                for r in sorted(rows, key=lambda r: (r["roll"] or 0, r["subject"]))])
-        ws.column_dimensions["A"].width = 18
-        ws.column_dimensions["E"].width = 26
-    if not wb.sheetnames:
-        ws = wb.create_sheet("Report")
-        ws["A1"] = "No data for this filter yet."
+        sh.band("Summary", cols=2)
+        sh.pairs([("Students in this semester", stt["students"]),
+                  ("Below cutoff (at least one subject)", stt["below"]),
+                  ("In remedial classes", stt["remedial"]),
+                  ("Average attendance %", stt["attendance"]),
+                  ("Improved after CIE 3", f"{stt['improved']} of {stt['improved_of']}")])
+
+        t = imp["table"]
+        sh.band("Improvement check · CIE 3 % compared with each student's previous %", cols=4)
+        sh.table(["Result", f"Attendance ≥ {good}%", f"Attendance < {good}%", "Total"],
+                 [[CAT_NAME[k], t[k]["good"], t[k]["low"], t[k]["good"] + t[k]["low"]]
+                  for k in ("crossed", "improved", "same")]
+                 + [["Waiting for CIE 3 marks", None, None, imp["waiting"]]],
+                 left=(0,), fills=lambda r: CAT_FILL.get(r[0]))
+
+        ch = reports.charts(rows)
+        sh.band("By section", cols=5)
+        sh.table(["Section", "Below cutoff %", "CIE 1 average %", "CIE 2 average %", "CIE 3 average %"],
+                 [[f"Section {f['section']}", f["pct"], *a["cies"]] for f, a in zip(ch["fail"], ch["avg"])],
+                 left=(0,))
+
+        sh.band("Weakest subjects", cols=5)
+        sh.table(["Subject", "Below cutoff", "Students with marks", "% below", "Average score %"],
+                 [[w["subject"], w["below"], w["of"], w["pct"], w["avg"]] for w in reports.weakest_subjects(rows, 50)],
+                 left=(0,))
+
+        sh.band("Every student and subject")
+        cats = {(d["student_id"], d["subject_id"]): CAT_NAME[d["cat"]] for d in imp["detail"]}
+        sh.table(["Name", "USN", "Section", "Roll", "Subject", "CIE 1 %", "CIE 2 %", "CIE 3 %", "Score %",
+                  "Below cutoff", "In remedial", "Previous %", "Attendance %", "CIE 3 result"],
+                 [[r["name"], r["usn"], r["section"], r["roll"], r["subject"], r["pcts"][0], r["pcts"][1],
+                   r["pcts"][2], r["score"], "Yes" if r["weak"] else "No", "Yes" if r["remedial"] else "No",
+                   r["snapshot"] if r["remedial"] else None, r["att"] if r["remedial"] else None,
+                   cats.get((r["student_id"], r["subject_id"]), "Waiting for CIE 3" if r["remedial"] else "")]
+                  for r in sorted(rows, key=lambda r: (r["roll"] or 0, r["subject"]))],
+                 left=(0, 4), fills=lambda r: CAT_FILL.get(r[-1]))
     return _bytes(wb)

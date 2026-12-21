@@ -47,7 +47,7 @@
 | Step | What the coordinator does | What RISE does |
 |---|---|---|
 | **Upload** | Fills the 3 Excel templates (student marks, faculty, class timetable) and drops them in | Checks every row, lists mistakes with sheet + row + column, saves only after **Confirm and save** |
-| **Pick students** | Reviews the list, ticks or unticks, adds students or subjects by hand | Picks everyone below the cutoff using the semester's rule, then saves a **snapshot** of their scores on **Confirm remedial list** |
+| **Pick students** | Reviews the list, ticks or unticks, adds students or subjects by hand | Picks everyone below the cutoff using the semester's rule, then saves each student's **previous %** (their score right now) on **Confirm remedial list** |
 | **Timetable** | Presses **Make timetable**, moves classes if needed, presses **Submit for check**, then **Save** | Builds the week for every semester of the term at once, only in free periods, with no clashes, and checks 6 rules |
 | **Attendance** | Opens the day, unticks absent students, saves | Keeps each student's attendance % |
 | **Results** | Picks a semester / section / subject | Shows stats, the **CIE 3 improvement check**, charts, weakest subjects and an **Excel report** |
@@ -62,9 +62,9 @@ There is **no login and no password**: RISE runs only on the coordinator's own l
  Settings (once a term)          Uploads                 Students                  Timetable                    Attendance         Home
  ─────────────────────          ─────────               ──────────               ───────────                  ────────────       ──────
  Odd / Even term        ──►  Student marks    ──►  Rule picks students  ──►  Make timetable          ──►  Tick who came   ──►  Results and reports
- Rule + cutoff per sem       Faculty (E/F/R)       + add / remove by hand     Move class / change room       every class day      CIE 3 vs snapshot
+ Rule + cutoff per sem       Faculty (E/F/R)       + add / remove by hand     Move class / change room       every class day      CIE 3 vs previous %
  Class size, sessions        Class timetable       Confirm remedial list      Submit for check (6 rules)                         Charts per semester
- Remedial start date         Check → Confirm         (snapshot saved)         Save timetable                                     Excel report
+ Remedial start date         Check → Confirm         (previous % saved)       Save timetable                                     Excel report
                                                                               Student lists + timetable (Excel)
 ```
 
@@ -111,7 +111,7 @@ Three cards (Student marks, Faculty, Class timetable). Each has *Download templa
 - Two tabs: **Remedial students** and **Faculty preview** (each teacher's E/F/R week).
 - Semester and subject pickers, the rule chip, a yellow warning when the chosen CIE hasn't happened yet.
 - “N selected of M”, *Select all*, *Clear all*, *+ Add student*, *+ Add subject*.
-- **Confirm remedial list** saves the list and the snapshot.
+- **Confirm remedial list** saves the list and each student's previous %.
 
 ### Timetable
 - **Make timetable** (yellow) and **Download all (Excel)**, with a progress line.
@@ -160,16 +160,16 @@ The templates are in [`rise/xlsx_templates/`](rise/xlsx_templates) and can be do
 | CIE 1 only / CIE 2 only / CIE 3 only | that CIE (a yellow warning shows if it hasn't happened yet) |
 
 4. Score **below the cutoff** → picked. The coordinator can untick anyone or add anyone by hand.
-5. **Confirm remedial list** saves each student's score at that moment: the **snapshot**.
+5. **Confirm remedial list** saves each student's score at that moment as their **previous %**.
 
 ### 4.3 The CIE 3 improvement check
-After CIE 3, RISE compares each remedial student's **CIE 3 %** with their **snapshot**:
+After CIE 3, RISE compares each remedial student's **CIE 3 %** with their **previous %**:
 
 | Result | Meaning |
 |---|---|
 | **Crossed the cutoff** | CIE 3 % is at or above the cutoff |
-| **Improved, still below** | better than the snapshot but still below the cutoff |
-| **No change or dropped** | not better than the snapshot |
+| **Improved, still below** | better than the previous % but still below the cutoff |
+| **No change or dropped** | not better than the previous % |
 
 Each result is split into **attendance ≥ 75 %** and **below 75 %** (the level can be changed in Settings), so it is easy to see whether coming to the classes helped.
 
@@ -253,7 +253,7 @@ Step-by-step setup: **[docs/DEPLOY_PYTHONANYWHERE.md](docs/DEPLOY_PYTHONANYWHERE
 
 - **Real student data never goes to GitHub.** `.gitignore` blocks every Excel file except the empty templates and the fake `sample_data/`, and blocks the database and backup files.
 - All data is in **one SQLite file** (`rise.db`) in the data folder, outside the code folder.
-- **Download backup** (Settings) saves one `.rise` file with everything: students, marks, remedial lists and snapshots, timetables, attendance and settings. Keep it on a pen drive or Google Drive.
+- **Download backup** (Settings) saves one `.rise` file with everything: students, marks, remedial lists with previous %, timetables, attendance and settings. Keep it on a pen drive or Google Drive.
 - **Restore from backup** puts everything back exactly as it was in that file, on the same laptop or a new one. A file that is not a RISE backup is refused and nothing changes.
 - **Delete last term's data** (Settings → Danger zone) clears the other term's semesters. Switching the term also asks.
 
@@ -271,11 +271,11 @@ python -m pytest -q
 - every page opens, empty and full; the three templates download;
 - upload checks: mark over the max, USN with the letter O instead of zero, repeated USN, blank name, wrong file in the wrong box; nothing is saved before *Confirm and save*; the correct rows are saved;
 - Roll No is alphabetical; score rules (blank ≠ zero, best 2, CIE not happened);
-- confirm lists → snapshot saved for everyone;
+- confirm lists → previous % saved for everyone;
 - timetable: every class is in an R period with its sections free, no teacher / student / room double-booked, once a day per group, min/max class size and section-keeping split, *Couldn't place* reported, *Reduce to 1* and *Give to teacher directly* work, Save refused before the check, a moved class makes the check fail;
 - every Excel download opens (timetables, the 5 student-list sheets, the report with one sheet per semester or one sheet);
 - attendance save, class cancelled, class back on;
-- CIE 3 upload keeps the snapshot and fills the improvement check; charts only for one semester;
+- CIE 3 upload keeps the previous % and fills the improvement check; charts only for one semester;
 - Settings: rule warning, term switch with delete, backup → restore, a bad backup file is refused, add branch, branches are kept apart;
 - demo mode seeds both branches with a saved timetable and attendance, and *Reset demo* works.
 
@@ -294,7 +294,7 @@ RISE_MSRIT/
 │   ├── config.py              periods, days, terms, rules, default settings, data folder
 │   ├── db.py                  SQLite tables, settings, delete term data
 │   ├── excel_import.py        read + check the 3 Excel files, save after Confirm
-│   ├── selection.py           scores, rules, remedial list, snapshot
+│   ├── selection.py           scores, rules, remedial list, previous %
 │   ├── scheduler.py           timetable builder, clashes, Submit-for-check rules
 │   ├── attendance.py          marking, cancelled/holiday, attendance %
 │   ├── reports.py             stats, CIE 3 check, charts, weakest subjects
@@ -326,7 +326,7 @@ RISE_MSRIT/
 | **Fonts bundled**, charts in plain HTML/CSS | works with no internet |
 | **Three separate uploads** | marks change after each CIE; faculty and class timetables change less often |
 | **R periods** chosen by teachers | remedial classes go only where the teacher has agreed to take them |
-| **Snapshot at Confirm** | lets RISE show later whether the remedial classes helped |
+| **Previous % saved at Confirm** | lets RISE show later whether the remedial classes helped |
 | **Submit for check before Save** | a saved timetable is always clash-free |
 
 ---
@@ -342,7 +342,7 @@ RISE_MSRIT/
 **Sucaru C** · ECE, 1st semester · Ramaiah Institute of Technology
 Guided by **Dr. Rajeshwari S**
 
-- **Core idea, workflow design, every decision, and the verification and final checking** were done by me: the three Excel templates, the selection rules, the R-period idea for the timetable, the snapshot and CIE 3 check, the screens and the order of the steps.
+- **Core idea, workflow design, every decision, and the verification and final checking** were done by me: the three Excel templates, the selection rules, the R-period idea for the timetable, the previous % and CIE 3 check, the screens and the order of the steps.
 - **The code was written with [Claude Code](https://claude.ai/code)** (Anthropic's AI coding assistant), following my workflow document and screen designs, and tested against my templates.
 
 ---

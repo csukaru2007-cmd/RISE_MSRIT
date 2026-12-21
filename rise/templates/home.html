@@ -72,7 +72,7 @@
   <div class="card"><div class="stat-label">Below cutoff<span class="dot" style="background:#d64545"></span></div><div class="stat-value">{{ s.below }}</div><div class="muted">below in at least one subject</div></div>
   <div class="card"><div class="stat-label">In remedial<span class="dot" style="background:var(--yellow)"></span></div><div class="stat-value">{{ s.remedial }}</div><div class="muted">on a confirmed list</div></div>
   <div class="card"><div class="stat-label">Attendance<span class="dot" style="background:var(--cyan)"></span></div><div class="stat-value">{{ s.attendance if s.attendance is not none else '—' }}{% if s.attendance is not none %}<small>%</small>{% endif %}</div><div class="muted">average in remedial classes</div></div>
-  <div class="card"><div class="stat-label">Improved<span class="dot" style="background:#22a05a"></span></div><div class="stat-value">{{ s.improved }}<small> of {{ s.improved_of }}</small></div><div class="muted">CIE 3 better than the snapshot</div></div>
+  <div class="card"><div class="stat-label">Improved<span class="dot" style="background:#22a05a"></span></div><div class="stat-value">{{ s.improved }}<small> of {{ s.improved_of }}</small></div><div class="muted">CIE 3 better than the previous %</div></div>
 </div>
 
 
@@ -81,7 +81,7 @@
 <div class="empty">Pick a semester to see the improvement check, the charts and the weakest subjects.</div>
 {% else %}
 <section class="card" aria-label="Improvement check">
-  <div class="card-head"><h2>Improvement check · CIE 3 · Sem {{ sem }}</h2><span class="muted">Compared with each student’s score when the remedial list was confirmed</span></div>
+  <div class="card-head"><h2>Improvement check · CIE 3 · Sem {{ sem }}</h2><span class="muted">CIE 3 % compared with each student’s previous % (their score when the remedial list was confirmed)</span></div>
   {% set t = imp.table %}
   <div class="table-wrap">
   <table class="imp">
