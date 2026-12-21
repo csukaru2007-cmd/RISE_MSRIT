@@ -27,10 +27,17 @@ LAST = ["Rao", "Shetty", "Kumar", "Hegde", "Nair", "Iyer", "Reddy", "Gowda", "Pa
 TEACHERS = ["Dr. Test Anand", "Prof. Test Bhagya", "Dr. Test Chandra", "Prof. Test Deepika", "Dr. Test Eshwar",
             "Prof. Test Farida", "Dr. Test Girish", "Prof. Test Hamsa", "Dr. Test Indu", "Prof. Test Jagadish",
             "Dr. Test Kamala", "Prof. Test Lokesh", "Dr. Test Mallika", "Prof. Test Nandan", "Dr. Test Omkar",
-            "Prof. Test Padma", "Dr. Test Raghu", "Prof. Test Sudha", "Dr. Test Tarun", "Prof. Test Usha"]
+            "Prof. Test Padma", "Dr. Test Raghu", "Prof. Test Sudha", "Dr. Test Tarun", "Prof. Test Usha",
+            "Dr. Test Vasanth", "Prof. Test Waheeda", "Dr. Test Yamini", "Prof. Test Zubin", "Dr. Test Akhila",
+            "Prof. Test Bharath", "Dr. Test Chaitra", "Prof. Test Dinesh"]
 
 BRANCHES = {
     "aiml": {"code": "CI", "sems": {
+        1: {"year": 26, "sections": ["A", "B", "C"], "per_section": 20,
+            "subjects": [("Calculus and Linear Algebra", 50), ("Engineering Physics", 50),
+                         ("Principles of Programming Using C", 50), ("Basic Electrical Engineering", 50),
+                         ("Engineering Graphics", 50)],
+            "electives": []},
         3: {"year": 25, "sections": ["A", "B", "C"], "per_section": 20,
             "subjects": [("Data Structures", 50), ("Discrete Mathematics", 50), ("Digital Design", 30),
                          ("Computer Organization", 50), ("Object Oriented Programming", 50)],
@@ -44,6 +51,10 @@ BRANCHES = {
             "electives": ["Robotics", "Computer Vision"]},
     }},
     "cyber": {"code": "CY", "sems": {
+        1: {"year": 26, "sections": ["A", "B"], "per_section": 20,
+            "subjects": [("Calculus and Linear Algebra", 50), ("Engineering Chemistry", 50),
+                         ("Principles of Programming Using C", 50), ("Basic Electronics", 50)],
+            "electives": []},
         3: {"year": 25, "sections": ["A", "B"], "per_section": 20,
             "subjects": [("Data Structures", 50), ("Number Theory", 50), ("Digital Logic", 50),
                          ("Java Programming", 50)],

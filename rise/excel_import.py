@@ -376,7 +376,7 @@ def read_class_timetable(path, term_sems, term_label):
 # ---------------------------------------------------------------- saving
 
 def save_marks(conn, branch, data):
-    for sem_s, entry in data["sems"].items():
+    for sem_s, entry in data.get("sems", {}).items():
         sem = int(sem_s)
         subj_ids = {}
         for s in entry["subjects"]:
@@ -424,7 +424,7 @@ def renumber_rolls(conn, branch, sem):
 
 
 def save_faculty(conn, branch, data):
-    for sem_s, rows in data["sems"].items():
+    for sem_s, rows in data.get("sems", {}).items():
         sem = int(sem_s)
         conn.execute("DELETE FROM faculty WHERE branch=? AND sem=?", (branch, sem))
         conn.executemany("INSERT INTO faculty(branch, sem, teacher, subject, grid) VALUES (?,?,?,?,?)",
@@ -433,7 +433,7 @@ def save_faculty(conn, branch, data):
 
 
 def save_classes(conn, branch, data):
-    for sem_s, rows in data["sems"].items():
+    for sem_s, rows in data.get("sems", {}).items():
         sem = int(sem_s)
         conn.execute("DELETE FROM sections WHERE branch=? AND sem=?", (branch, sem))
         conn.executemany("INSERT INTO sections(branch, sem, section, classroom, grid) VALUES (?,?,?,?,?)",

@@ -210,3 +210,5 @@ footer.foot { text-align: center; padding: 0 0 28px; font-size: 13px; font-weigh
   .topbar, .subhead-right, .actions, .demo-banner { display: none !important; }
   body { background: #fff; }
 }
+.sess-item > div:first-child { min-width: 0; flex: 1; }
+.sess-item [data-stepper] { flex-wrap: nowrap; flex: none; }

@@ -83,7 +83,7 @@ def test_upload_errors_are_listed_and_good_rows_saved(client):
     conn = db(client)
     assert conn.execute("SELECT COUNT(*) FROM students").fetchone()[0] == 0  # nothing saved yet
     client.post("/uploads/marks/confirm")
-    n = conn.execute("SELECT COUNT(*) FROM students WHERE sem=3").fetchone()[0]
+    n = conn.execute("SELECT COUNT(*) FROM students WHERE sem=1").fetchone()[0]
     assert n == 60 - 4  # the 4 rows with errors are left out, every other row is saved
     conn.close()
 
@@ -234,14 +234,14 @@ def test_full_flow(client):
     page = client.get("/?sem=3").get_data(as_text=True)
     assert "Below cutoff by section" in page and "Weakest subjects" in page
     from rise import reports, db as rdb
-    rows = reports.gather(conn, "CSE (AI & ML)", [3, 5, 7], rdb.get_settings(conn))
+    rows = reports.gather(conn, "CSE (AI & ML)", [1, 3, 5, 7], rdb.get_settings(conn))
     imp = reports.improvement(rows, 75)
     assert imp["total"] > 0 and imp["waiting"] == 0
     assert imp["table"]["crossed"]["good"] + imp["table"]["crossed"]["low"] > 0
 
     # report: All = one sheet per sem, one sem = one sheet
     wb = openpyxl.load_workbook(io.BytesIO(client.get("/report.xlsx").data))
-    assert wb.sheetnames == ["Sem 3", "Sem 5", "Sem 7"]
+    assert wb.sheetnames == ["Sem 1", "Sem 3", "Sem 5", "Sem 7"]
     wb = openpyxl.load_workbook(io.BytesIO(client.get("/report.xlsx?sem=5").data))
     assert wb.sheetnames == ["Sem 5"]
     conn.close()
