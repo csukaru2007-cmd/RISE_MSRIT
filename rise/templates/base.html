@@ -37,11 +37,14 @@
       {% block subtitle %}{% endblock %}
     </div>
     <div class="subhead-right">
+      {% if endpoint != 'rise.combine' %}
       <form method="post" action="{{ url_for('rise.set_branch') }}" class="seg" role="group" aria-label="Branch">
         {% for b in branches %}
         <button type="submit" name="branch" value="{{ b }}" aria-pressed="{{ 'true' if b == branch else 'false' }}">{{ b }}</button>
         {% endfor %}
+        {% if endpoint == 'rise.timetable' and branches|length > 1 %}<a class="seg-combine" href="{{ url_for('rise.combine') }}" title="Teach subjects that both branches have as one class">⇄ Combine</a>{% endif %}
       </form>
+      {% else %}<span class="pill navy">All branches</span>{% endif %}
       <span class="pill">{{ term_label }}</span>
     </div>
   </div>
