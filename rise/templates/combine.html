@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block subtitle %}<span class="muted">Teach a subject that both branches have as one class. Tick the ones to combine.</span>{% endblock %}
+{% block subtitle %}<a href="{{ url_for('rise.timetable') }}" style="font-weight:800">← Back to Timetable</a><span class="muted">Teach a subject that both branches have as one class. Tick the ones to combine.</span>{% endblock %}
 {% block body %}
 {% if not sems %}
 <div class="empty">Upload the marks, faculty and class timetable files for the branches first. <a href="{{ url_for('rise.uploads') }}">Go to Uploads</a></div>

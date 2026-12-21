@@ -22,7 +22,7 @@
     </a>
     <nav class="nav" aria-label="Main">
       {% for ep, label in [('rise.home','Home'),('rise.uploads','Uploads'),('rise.students','Students'),('rise.timetable','Timetable'),('rise.attendance_page','Attendance')] %}
-      <a class="press" href="{{ url_for(ep) }}" {% if endpoint == ep %}aria-current="page"{% endif %}>{{ label }}</a>
+      <a class="press" href="{{ url_for(ep) }}" {% if endpoint == ep or (ep == 'rise.timetable' and endpoint == 'rise.combine') %}aria-current="page"{% endif %}>{{ label }}</a>
       {% endfor %}
     </nav>
     <a class="gear press" href="{{ url_for('rise.settings_page') }}" aria-label="Settings" title="Settings" {% if endpoint.startswith('rise.settings') %}aria-current="page"{% endif %}>
@@ -39,9 +39,8 @@
     <div class="subhead-right">
       <form method="post" action="{{ url_for('rise.set_branch') }}" class="seg" role="group" aria-label="Branch">
         {% for b in branches %}
-        <button type="submit" name="branch" value="{{ b }}" aria-pressed="{{ 'true' if b == branch and endpoint != 'rise.combine' else 'false' }}">{{ b }}</button>
+        <button type="submit" name="branch" value="{{ b }}" aria-pressed="{{ 'true' if b == branch else 'false' }}">{{ b }}</button>
         {% endfor %}
-        {% if branches|length > 1 %}<a class="seg-combine" href="{{ url_for('rise.combine') }}" {% if endpoint == 'rise.combine' %}aria-current="page"{% endif %} title="Combine subjects that both branches have">⇄ Combine</a>{% endif %}
       </form>
       <span class="pill">{{ term_label }}</span>
     </div>

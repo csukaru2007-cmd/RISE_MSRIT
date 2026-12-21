@@ -6,6 +6,7 @@
       <button class="btn btn-yellow press" type="submit">{{ 'Make timetable again' if st.status != 'none' else 'Make timetable' }}</button>
     </form>
     {% if n_sessions %}<a class="btn btn-second press" href="{{ url_for('rise.timetable_all') }}">Download all (Excel)</a>{% endif %}
+    {% if other_branches %}<a class="btn btn-blue press" href="{{ url_for('rise.combine') }}">⇄ Combine branches</a>{% endif %}
   </div>
   <div class="stack" id="progress" style="flex:1 1 320px;gap:6px">
     <div class="actions" style="gap:8px"><span class="spinner" aria-hidden="true"></span>
@@ -19,7 +20,7 @@
       {% elif st.status == 'built' %}<span class="pill warn">Not checked yet</span>{% endif %}
       {% if has_attendance and st.status != 'none' %}<span class="muted">Making it again clears the attendance marked so far.</span>{% endif %}
     </div>
-    <p class="muted">Classes go only in a teacher’s R period when all the students’ sections are free. Click a class to move it or change its room.{% if other_branches %} Making it again also rebuilds {{ other_branches|join(', ') }}. Shared subjects: <a href="{{ url_for('rise.combine') }}">⇄ Combine</a>.{% endif %}</p>
+    <p class="muted">Classes go only in a teacher’s R period when all the students’ sections are free. Click a class to move it or change its room.{% if other_branches %} Making it again also rebuilds {{ other_branches|join(', ') }}. Subjects both branches have can be taught as one class with ⇄ Combine branches.{% endif %}</p>
   </div>
 </section>
 

@@ -366,8 +366,10 @@ def flashes(page):
 
 def test_combine_shared_subjects(client):
     setup_both(client)
+    assert "⇄ Combine" not in client.get("/").get_data(as_text=True)          # only on the Timetable page
+    assert "⇄ Combine branches" in client.get("/timetable").get_data(as_text=True)
     page = client.get("/combine?sem=5").get_data(as_text=True)
-    assert "⇄ Combine" in page
+    assert "Back to Timetable" in page
     assert "Operating Systems" in page and "Can combine · pick 1 teacher" in page
     page = client.get("/combine?sem=3").get_data(as_text=True)
     assert "Too many: 41 is over 40" in page          # Data Structures: 22 + 19
