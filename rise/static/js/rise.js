@@ -205,4 +205,19 @@
     });
     form.querySelector("[data-fac-undo]").addEventListener("click", function () { hidden.value = original; refresh(); });
   });
+
+  // Students page: a confirmed list only needs "Save changes" after a tick changes.
+  var saveBtn = document.querySelector("[data-save-changes]");
+  if (saveBtn) {
+    var boxes = document.querySelectorAll("#confirm-form input[data-pick]");
+    var start = Array.prototype.map.call(boxes, function (b) { return b.checked; }).join();
+    var flag = document.querySelector("[data-unsaved]");
+    var check = function () {
+      var changed = Array.prototype.map.call(boxes, function (b) { return b.checked; }).join() !== start;
+      saveBtn.disabled = !changed;
+      if (flag) flag.hidden = !changed;
+    };
+    document.getElementById("confirm-form").addEventListener("change", check);
+    document.querySelectorAll("#confirm-form [data-select]").forEach(function (b) { b.addEventListener("click", function () { setTimeout(check, 0); }); });
+  }
 })();

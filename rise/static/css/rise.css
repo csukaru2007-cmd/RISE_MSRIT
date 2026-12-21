@@ -236,3 +236,4 @@ dialog.wide { max-width: 860px; }
 .fac-cell.changed { border-color: var(--navy); }
 .fac-form + .fac-form { border-top: 2px solid var(--row); padding-top: 12px; }
 .fac-save[hidden] { display: none; }
+.pill[hidden] { display: none; }

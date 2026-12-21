@@ -561,3 +561,23 @@ def test_branch_button_on_combine_page_opens_branch(client):
     assert r.status_code == 302 and r.headers["Location"].endswith("/timetable")
     page = client.get("/timetable").get_data(as_text=True)
     assert 'value="CSE (Cyber Security)" aria-pressed="true"' in page
+
+
+def test_lists_confirmed_on_upload(client):
+    r = None
+    with open(os.path.join(SAMPLE, "student_marks_cie1_cie2.xlsx"), "rb") as fh:
+        client.post("/uploads/marks", data={"file": (fh, "m.xlsx")}, content_type="multipart/form-data")
+    r = client.post("/uploads/marks/confirm", follow_redirects=True)
+    assert "Remedial lists confirmed for" in r.get_data(as_text=True)
+    conn = db(client)
+    n = conn.execute("SELECT COUNT(*) FROM remedial").fetchone()[0]
+    assert n > 0
+    snap = dict(conn.execute("SELECT student_id || '-' || subject_id, snapshot FROM remedial").fetchall())
+    sub = conn.execute("SELECT subject_id FROM remedial LIMIT 1").fetchone()[0]
+    sem = conn.execute("SELECT sem FROM subjects WHERE id=?", (sub,)).fetchone()[0]
+    page = client.get(f"/students?sem={sem}&subject={sub}").get_data(as_text=True)
+    assert "Save changes" in page and "data-save-changes disabled" in page and "Confirm remedial list" not in page
+    # the CIE 3 upload keeps every confirmed list and previous %
+    upload(client, "marks", "student_marks_all_cies.xlsx")
+    assert dict(conn.execute("SELECT student_id || '-' || subject_id, snapshot FROM remedial").fetchall()) == snap
+    conn.close()

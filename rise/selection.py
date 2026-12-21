@@ -180,6 +180,26 @@ def confirm(conn, subject, settings, student_ids):
     conn.commit()
 
 
+def confirm_new_lists(conn, branch, sems, settings):
+    """After a marks upload: confirm the rule's picks for every subject that has no confirmed list yet.
+    Lists already confirmed are kept as they are (so a CIE 3 upload keeps everyone's previous %).
+    Returns (subjects confirmed, students on them)."""
+    n_sub = n_st = 0
+    for sem in sems:
+        for sub in subjects(conn, branch, sem):
+            if confirmed(conn, sub["id"]):
+                continue
+            rows, _ = pick_list(conn, sub, settings)
+            ids = [r["student"]["id"] for r in rows if r["picked"]]
+            if ids:
+                confirm(conn, sub, settings, ids)
+                conn.execute("DELETE FROM remedial_draft WHERE subject_id=?", (sub["id"],))
+                n_sub += 1
+                n_st += len(ids)
+    conn.commit()
+    return n_sub, n_st
+
+
 def confirmed_counts(conn, branch, sems):
     """{subject_id: number of confirmed students} for these semesters."""
     marks = ",".join("?" * len(sems))

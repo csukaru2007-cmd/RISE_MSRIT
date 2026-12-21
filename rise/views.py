@@ -283,6 +283,15 @@ def upload_confirm(kind):
          "classes": excel_import.save_classes}[kind](conn, b, res["data"])
         skipped = len(res["errors"])
         flash(f"{KINDS[kind]['title']} saved." + (f" {skipped} row(s) with errors were left out." if skipped else ""), "ok")
+        if kind == "marks":
+            n_sub, n_st = selection.confirm_new_lists(conn, b, [int(x) for x in res["data"]["sems"]], S())
+            if n_sub:
+                flash(f"Remedial lists confirmed for {n_sub} subject{'s' if n_sub != 1 else ''} "
+                      f"({n_st} student places) using each semester's rule. Change any of them on the Students "
+                      f"page and press Save changes.", "ok")
+                if scheduler.state(conn)["status"] != "none":
+                    scheduler.mark_edited(conn)
+                    flash("New remedial lists: press Make timetable again so the timetable includes them.", "warn")
         if kind != "marks" and scheduler.state(conn, b)["status"] in ("checked", "saved"):
             scheduler.mark_edited(conn)
             flash("The timetable needs a new check because the teachers' or classes' weeks changed.", "warn")
@@ -376,8 +385,8 @@ def students_confirm():
     if scheduler.state(conn)["status"] != "none":
         scheduler.mark_edited(conn)
         flash("Remedial list changed: press Make timetable again so the timetable includes it.", "warn")
-    flash(f"Remedial list for {sub['name']} confirmed: {len(ids)} student{'s' if len(ids) != 1 else ''}. "
-          f"Their scores right now are saved as their previous % for the CIE 3 check.", "ok")
+    flash(f"Remedial list for {sub['name']} saved: {len(ids)} student{'s' if len(ids) != 1 else ''}. "
+          f"Newly added students' scores right now are saved as their previous % for the CIE 3 check.", "ok")
     return redirect(url_for("rise.students", sem=sub["sem"], subject=sub["id"]))
 
 

@@ -64,6 +64,7 @@
       <button type="button" class="btn btn-blue press" data-open="dlg-add-student">+ Add student</button>
       <button type="button" class="btn btn-blue press" data-open="dlg-add-subject">+ Add subject</button>
       {% if is_confirmed %}<span class="pill ok">Confirmed {{ confirmed_at|nice_time }}</span>{% else %}<span class="pill warn">Not confirmed yet</span>{% endif %}
+      <span class="pill warn" data-unsaved hidden>Changes not saved</span>
     </div>
     <div class="table-wrap"><table class="t">
       <thead><tr><th>Pick</th><th>Roll</th><th>USN</th><th>Name</th><th>Section</th>
@@ -88,8 +89,13 @@
 </section>
 {% if subject is not none %}
 <div class="card" style="flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between">
+  {% if is_confirmed %}
+  <p style="font-weight:700;flex:1 1 360px">This list was confirmed when the marks were uploaded. Tick or untick students only if something should change, then press Save changes.</p>
+  <button type="submit" form="confirm-form" class="btn btn-yellow press" data-save-changes disabled title="Tick or untick a student first">Save changes</button>
+  {% else %}
   <p style="font-weight:700;flex:1 1 360px">Confirming saves each picked student’s score now as their previous %, so after CIE 3 the app can show whether remedial classes helped.</p>
   <button type="submit" form="confirm-form" class="btn btn-yellow press">Confirm remedial list</button>
+  {% endif %}
 </div>
 
 <dialog id="dlg-add-student" class="wide" aria-labelledby="add-st-title">

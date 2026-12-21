@@ -114,7 +114,7 @@ Three cards (Student marks, Faculty, Class timetable). Each has *Download templa
 - Semester and subject pickers, the rule chip, a yellow warning when the chosen CIE hasn't happened yet.
 - “N selected of M”, *Select all*, *Clear all*, *+ Add student*, *+ Add subject*.
 - **+ Add student**: tick students by section, or **type a new student** who is not in the marks file (name, USN, section and optional CIE marks).
-- **Confirm remedial list** saves the list and each student's previous %.
+- Lists are **confirmed automatically** when the marks file is saved on Uploads (the rule's picks, with each student's previous %). A later upload, e.g. after CIE 3, keeps the confirmed lists. To change one, tick or untick students and press **Save changes**.
 
 ### Timetable
 - **Make timetable** (yellow) and **Download all (Excel)**, with a progress line.
