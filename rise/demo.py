@@ -69,10 +69,15 @@ def seed_if_empty():
         conn.close()
 
 
-def reset():
-    conn = db.get_db()
+def empty_all(conn):
+    """Delete every upload, list, timetable, attendance and setting."""
     for t in ("attendance", "class_days", "sessions", "timetable_state", "remedial", "remedial_draft",
               "marks", "subjects", "students", "faculty", "sections", "settings"):
         conn.execute(f"DELETE FROM {t}")
     conn.commit()
+
+
+def reset():
+    conn = db.get_db()
+    empty_all(conn)
     seed(conn)

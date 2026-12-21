@@ -504,7 +504,7 @@ def test_online_copy_starts_empty():
     """The PythonAnywhere file must not switch on demo data: the website starts empty, like the real app."""
     with open(os.path.join(ROOT, "deploy", "pythonanywhere_wsgi.py"), encoding="utf-8") as fh:
         code = fh.read()
-    assert "RISE_DATA_DIR" in code
+    assert "RISE_DATA_DIR" in code and 'environ["RISE_TEST_SITE"] = "1"' in code
     assert 'environ["RISE_DEMO"]' not in code and "environ['RISE_DEMO']" not in code
 
 
@@ -583,3 +583,26 @@ def test_lists_confirmed_on_upload(client):
     upload(client, "marks", "student_marks_all_cies.xlsx")
     assert dict(conn.execute("SELECT student_id || '-' || subject_id, snapshot FROM remedial").fetchall()) == snap
     conn.close()
+
+
+def test_test_site_reset(tmp_path, monkeypatch):
+    monkeypatch.setenv("RISE_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("RISE_DEMO", raising=False)
+    monkeypatch.setenv("RISE_TEST_SITE", "1")
+    from rise import create_app
+    c = create_app().test_client()
+    page = c.get("/").get_data(as_text=True)
+    assert "Test website" in page and "Reset (empty everything)" in page
+    setup_full(c)
+    conn = db(c)
+    assert conn.execute("SELECT COUNT(*) FROM students").fetchone()[0] > 0
+    assert "Yes, empty everything" in c.get("/test/reset").get_data(as_text=True)
+    c.post("/test/reset")
+    for t in ("students", "subjects", "faculty", "sections", "remedial", "settings"):
+        assert conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] == 0, t
+    conn.close()
+
+
+def test_no_reset_bar_in_laptop_app(client):
+    assert "Test website" not in client.get("/").get_data(as_text=True)
+    assert client.get("/test/reset").status_code == 404

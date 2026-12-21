@@ -14,6 +14,12 @@
   <form method="post" action="{{ url_for('rise.demo_reset') }}"><button type="submit">Reset demo</button></form>
 </div>
 {% endif %}
+{% if test_site and not demo %}
+<div class="demo-banner" role="note">
+  <span>Test website · use only made-up data. Everyone with the link sees what is uploaded.</span>
+  <a href="{{ url_for('rise.test_reset') }}" class="banner-btn">Reset (empty everything)</a>
+</div>
+{% endif %}
 <header class="topbar">
   <div class="topbar-in">
     <a class="brand" href="{{ url_for('rise.home') }}">

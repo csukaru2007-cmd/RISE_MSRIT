@@ -36,6 +36,6 @@ def create_app():
 
     @app.context_processor
     def globals_():
-        return {"config": config, "demo": config.demo_mode(), "version": __version__}
+        return {"config": config, "demo": config.demo_mode(), "test_site": config.test_site(), "version": __version__}
 
     return app

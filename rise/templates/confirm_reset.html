@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block body %}
+<section class="card danger-card" aria-label="Reset">
+  <h2 style="color:var(--red)">Empty the whole test website?</h2>
+  <p>This deletes every uploaded file's data, every remedial list, the timetables, attendance and settings, for every branch. The website goes back to empty, like a new install.</p>
+  <div class="actions">
+    <a class="btn btn-second press" href="{{ url_for('rise.home') }}">Cancel</a>
+    <form method="post" action="{{ url_for('rise.test_reset') }}"><button class="btn btn-danger press" type="submit">Yes, empty everything</button></form>
+  </div>
+</section>
+{% endblock %}

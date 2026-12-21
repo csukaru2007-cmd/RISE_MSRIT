@@ -978,6 +978,24 @@ def restore():
     return redirect(url_for("rise.settings_page"))
 
 
+@bp.route("/test/reset", methods=["GET", "POST"])
+def test_reset():
+    """Online test copy only: empty everything so the next test starts fresh."""
+    if not config.test_site():
+        abort(404)
+    if request.method == "GET":
+        return render_template("confirm_reset.html", title="Reset test website")
+    from . import demo
+    demo.empty_all(db.get_db())
+    pending = os.path.join(config.data_dir(), "pending")  # uploads waiting for Confirm and save
+    if os.path.isdir(pending):
+        for name in os.listdir(pending):
+            os.unlink(os.path.join(pending, name))
+    session.pop("branch", None)
+    flash("Test website reset: everything is empty again, like a new install.", "ok")
+    return redirect(url_for("rise.home"))
+
+
 @bp.route("/demo/reset", methods=["POST"])
 def demo_reset():
     if not config.demo_mode():

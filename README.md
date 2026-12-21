@@ -257,7 +257,7 @@ To try it with fake data on your own computer: `RISE_DEMO=1 RISE_DATA_DIR=./demo
 <a id="online-test-copy-for-friends"></a>
 ## 7. Online test copy for friends
 
-The online test copy runs on **PythonAnywhere** (free) at **https://whitehat2007.pythonanywhere.com**. It **starts empty, exactly like the final app**: no demo banner and no data filled in. Testers download the templates on the Uploads page (or use the **fake** files in [`sample_data/`](sample_data)) and upload them. There is no login, so anyone with the link sees what was uploaded: **never upload real student data there**.
+The online test copy runs on **PythonAnywhere** (free) at **https://whitehat2007.pythonanywhere.com**. It **starts empty, exactly like the final app**, with no data filled in. A yellow *Test website* bar at the top has **Reset (empty everything)** to clear it after testing (the bar is only on the online copy, never in the laptop app). Testers download the templates on the Uploads page (or use the **fake** files in [`sample_data/`](sample_data)) and upload them. There is no login, so anyone with the link sees what was uploaded: **never upload real student data there**.
 
 (Demo mode with pre-filled fake data still exists for trying RISE on your own computer: start it with `RISE_DEMO=1`.)
 

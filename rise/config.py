@@ -77,5 +77,10 @@ def data_dir():
     return path
 
 
+def test_site():
+    """The online test copy (RISE_TEST_SITE=1): starts empty and has a Reset bar at the top."""
+    return os.environ.get("RISE_TEST_SITE", "").lower() in ("1", "true", "yes")
+
+
 def demo_mode():
     return os.environ.get("RISE_DEMO", "").lower() in ("1", "true", "yes")

@@ -1,7 +1,7 @@
 # Online test copy on PythonAnywhere
 
 Result: **https://whitehat2007.pythonanywhere.com** — a copy of RISE that **starts empty, exactly like the
-final app**: no demo banner and no data filled in. Share this link with your teacher and friends for testing.
+final app**: no data filled in. A yellow bar at the top has a **Reset** button to empty it after testing. Share this link with your teacher and friends for testing.
 They download the templates on the Uploads page (or use the **fake** files in `sample_data/`) and upload them.
 
 > There is no login: anyone with the link sees what was uploaded. Never upload real student marks here.
@@ -41,6 +41,7 @@ USERNAME = "whitehat2007"
 PROJECT = f"/home/{USERNAME}/RISE_MSRIT"
 
 os.environ["RISE_DATA_DIR"] = f"/home/{USERNAME}/rise_online_data"
+os.environ["RISE_TEST_SITE"] = "1"
 
 if PROJECT not in sys.path:
     sys.path.insert(0, PROJECT)
@@ -70,8 +71,8 @@ Then **Web** tab → **Reload**.
 a new data folder, `rise_online_data`), Save, then Reload. The site then starts empty. The old folder
 `~/rise_demo_data` can be deleted from the Files tab.
 
-To empty the website again later (for example before your teacher tests it): **Files** tab → delete the folder
-`rise_online_data` → **Web** tab → **Reload**.
+To empty the website again after testing: press **Reset (empty everything)** in the yellow bar at the top,
+then **Yes, empty everything**. (The bar only appears on this online copy, never in the laptop app.)
 
 ## Good to know
 
