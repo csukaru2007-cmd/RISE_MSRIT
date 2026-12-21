@@ -554,3 +554,10 @@ def test_edit_faculty_week(client):
     other = conn.execute("SELECT grid FROM faculty WHERE subject='Other Subject'").fetchone()[0]
     assert other[0] == "E" and other[1:] == "R" * 47
     conn.close()
+
+
+def test_branch_button_on_combine_page_opens_branch(client):
+    r = client.post("/branch", data={"branch": "CSE (Cyber Security)"}, headers={"Referer": "http://localhost/combine?sem=3"})
+    assert r.status_code == 302 and r.headers["Location"].endswith("/timetable")
+    page = client.get("/timetable").get_data(as_text=True)
+    assert 'value="CSE (Cyber Security)" aria-pressed="true"' in page

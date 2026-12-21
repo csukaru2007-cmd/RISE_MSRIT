@@ -109,6 +109,9 @@ def set_branch():
     b = request.form.get("branch")
     if b in S()["branches"]:
         session["branch"] = b
+    # On the Combine page (which covers every branch) a branch button opens that branch's timetable.
+    if "/combine" in (request.referrer or ""):
+        return redirect(url_for("rise.timetable"))
     return back()
 
 
