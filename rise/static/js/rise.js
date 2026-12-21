@@ -51,13 +51,13 @@
   });
 
   // Attendance: tap a student to switch present/absent.
-  document.querySelectorAll(".att-item input").forEach(function (box) {
+  document.querySelectorAll(".att-list .att-item input").forEach(function (box) {
     function paint() { box.closest(".att-item").classList.toggle("absent", !box.checked); }
     box.addEventListener("change", function () {
       paint();
       var form = box.form;
-      var all = form.querySelectorAll(".att-item input");
-      var on = form.querySelectorAll(".att-item input:checked").length;
+      var all = form.querySelectorAll(".att-list .att-item input");
+      var on = form.querySelectorAll(".att-list .att-item input:checked").length;
       var c = form.querySelector("[data-present-count]");
       if (c) c.textContent = on + " of " + all.length + " present";
     });
@@ -103,6 +103,39 @@
       if (target) { target.classList.add("busy"); var t = target.querySelector("[data-busy-text]"); if (t) t.textContent = "Making the timetable for every semester… this can take a few seconds."; }
       f.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-disabled", "true"); });
     });
+  });
+
+  // + Add student: section buttons, search box, tick count.
+  document.querySelectorAll("[data-add-students]").forEach(function (form) {
+    var items = form.querySelectorAll(".add-list .att-item");
+    var search = form.querySelector("[data-search]");
+    var section = "";
+    function count() {
+      var c = form.querySelector("[data-ticked]");
+      if (c) c.textContent = form.querySelectorAll(".add-list input:checked").length + " ticked";
+    }
+    function filter() {
+      var q = search ? search.value.trim().toLowerCase() : "";
+      items.forEach(function (it) {
+        it.hidden = (section && it.getAttribute("data-sec") !== section) || (q && it.getAttribute("data-find").indexOf(q) < 0);
+      });
+    }
+    form.querySelectorAll("[data-section]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        section = b.getAttribute("data-section");
+        form.querySelectorAll("[data-section]").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+        filter();
+      });
+    });
+    if (search) search.addEventListener("input", filter);
+    form.querySelectorAll("[data-tick]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var on = b.getAttribute("data-tick") === "all";
+        items.forEach(function (it) { if (!it.hidden) it.querySelector("input").checked = on; });
+        count();
+      });
+    });
+    form.addEventListener("change", count);
   });
 
   // Copy buttons.

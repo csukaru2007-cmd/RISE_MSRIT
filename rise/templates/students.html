@@ -82,15 +82,36 @@
   <button type="submit" form="confirm-form" class="btn btn-yellow press">Confirm remedial list</button>
 </div>
 
-<dialog id="dlg-add-student" aria-labelledby="add-st-title">
-  <form method="post" action="{{ url_for('rise.students_add') }}" class="stack">
-    <h2 id="add-st-title">Add a student to {{ subject.name }}</h2>
+<dialog id="dlg-add-student" class="wide" aria-labelledby="add-st-title">
+  <form method="post" action="{{ url_for('rise.students_add') }}" class="stack" data-add-students>
+    <h2 id="add-st-title">Add students to {{ subject.name }}</h2>
     <input type="hidden" name="subject_id" value="{{ subject.id }}">
-    <label class="field">Student
-      <select class="select" name="student_id" required>
-        {% for st in others %}<option value="{{ st.id }}">{{ st.name }} · {{ st.usn }} · Sec {{ st.section }}</option>{% endfor %}
-      </select></label>
-    <div class="actions end"><button type="button" class="btn btn-second" data-close>Cancel</button><button class="btn btn-blue" type="submit">Add student</button></div>
+    {% if others %}
+    <p class="muted">Pick a section, then tick the students to add. Their score in this subject is shown on the right.</p>
+    <div class="seg" role="group" aria-label="Section" style="align-self:flex-start;flex-wrap:wrap">
+      <button type="button" data-section="" aria-pressed="true">All sections</button>
+      {% for sec in other_sections %}<button type="button" data-section="{{ sec }}" aria-pressed="false">Section {{ sec }}</button>{% endfor %}
+    </div>
+    <input class="input" type="search" placeholder="Search by name or USN" aria-label="Search by name or USN" data-search>
+    <div class="add-list">
+      {% for r in others %}
+      <label class="att-item" data-sec="{{ r.student.section }}" data-find="{{ (r.student.name ~ ' ' ~ r.student.usn)|lower }}">
+        <input class="check" type="checkbox" name="student_id" value="{{ r.student.id }}">
+        <span class="who"><b>{{ r.student.name }}</b><span class="muted">{{ r.student.usn }} · Sec {{ r.student.section }}</span></span>
+        <span class="att-pct">{{ (r.score|num ~ '%') if r.score is not none else '—' }}</span>
+      </label>
+      {% endfor %}
+    </div>
+    <div class="actions" style="justify-content:space-between">
+      <div class="actions"><span class="pill navy" data-ticked>0 ticked</span>
+        <button type="button" class="btn btn-second btn-small" data-tick="all">Tick all shown</button>
+        <button type="button" class="btn btn-second btn-small" data-tick="none">Untick all</button></div>
+      <div class="actions"><button type="button" class="btn btn-second" data-close>Cancel</button><button class="btn btn-blue" type="submit">Add ticked students</button></div>
+    </div>
+    {% else %}
+    <div class="empty">Every student of this subject is already on the list.</div>
+    <div class="actions end"><button type="button" class="btn btn-second" data-close>Close</button></div>
+    {% endif %}
   </form>
 </dialog>
 <dialog id="dlg-add-subject" aria-labelledby="add-sub-title">

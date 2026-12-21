@@ -268,9 +268,13 @@ def test_hand_added_student_and_subject(client):
     conn = db(client)
     sub = conn.execute("SELECT id FROM subjects WHERE sem=3 ORDER BY name LIMIT 1").fetchone()[0]
     in_list = {r[0] for r in conn.execute("SELECT student_id FROM remedial WHERE subject_id=?", (sub,))}
+    page = client.get(f"/students?sem=3&subject={sub}").get_data(as_text=True)
+    assert "Add students to" in page and 'data-section="A"' in page
     other = conn.execute("SELECT id FROM students WHERE sem=3").fetchall()
-    other = next(r[0] for r in other if r[0] not in in_list)
-    client.post("/students/add", data={"subject_id": sub, "student_id": other})
+    others = [r[0] for r in other if r[0] not in in_list][:3]
+    client.post("/students/add", data={"subject_id": sub, "student_id": others})
+    added = {r[0] for r in conn.execute("SELECT student_id FROM remedial WHERE subject_id=?", (sub,))}
+    assert set(others) <= added  # list was confirmed, so ticked students join it with a snapshot
     page = client.get(f"/students?sem=3&subject={sub}").get_data(as_text=True)
     assert "Added by hand" in page
     client.post("/students/add_subject", data={"sem": 3, "name": "Extra Lab", "max1": 25})

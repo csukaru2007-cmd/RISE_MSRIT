@@ -329,11 +329,14 @@ def students():
         return render_template("students.html", **ctx)
     rows, is_confirmed = selection.pick_list(conn, subject, s)
     shown = {r["student"]["id"] for r in rows}
-    others = [st for st in selection.students_of_subject(conn, subject) if st["id"] not in shown]
+    # everyone not on the list yet, for + Add student (grouped by section, with their score)
+    others = sorted((r for r in selection.subject_table(conn, subject, s) if r["student"]["id"] not in shown),
+                    key=lambda r: (r["student"]["section"], r["student"]["roll"] or 0))
+    other_sections = sorted({r["student"]["section"] for r in others})
     conf = selection.confirmed(conn, subject["id"])
     confirmed_at = max((c["confirmed_at"] for c in conf.values()), default=None)
     return render_template("students.html", **ctx, rows=rows, is_confirmed=is_confirmed, others=others,
-                           confirmed_at=confirmed_at)
+                           other_sections=other_sections, confirmed_at=confirmed_at)
 
 
 def _subject_or_404(conn, subject_id):
@@ -361,17 +364,22 @@ def students_confirm():
 
 @bp.route("/students/add", methods=["POST"])
 def students_add():
+    """+ Add student: add every ticked student to this subject's list."""
     conn = db.get_db()
     sub = _subject_or_404(conn, int_arg("subject_id"))
-    sid = int_arg("student_id")
-    if sid:
+    allowed = {st["id"] for st in selection.students_of_subject(conn, sub)}
+    ids = [int(x) for x in request.form.getlist("student_id") if x.isdigit() and int(x) in allowed]
+    if not ids:
+        flash("Tick at least one student to add.", "warn")
+        return redirect(url_for("rise.students", sem=sub["sem"], subject=sub["id"]))
+    for sid in ids:
         conn.execute("INSERT OR IGNORE INTO remedial_draft(subject_id, student_id) VALUES (?,?)", (sub["id"], sid))
-        conf = selection.confirmed(conn, sub["id"])
-        if conf:  # list already confirmed: add straight to it, with a snapshot
-            ids = list(conf) + [sid]
-            selection.confirm(conn, sub, S(), ids)
-        conn.commit()
-        flash("Student added. Press Confirm remedial list to save the list.", "ok")
+    conf = selection.confirmed(conn, sub["id"])
+    if conf:  # list already confirmed: add straight to it, with a snapshot
+        selection.confirm(conn, sub, S(), list(conf) + ids)
+    conn.commit()
+    flash(f"{len(ids)} student{'s' if len(ids) != 1 else ''} added to {sub['name']}."
+          + ("" if conf else " Press Confirm remedial list to save the list."), "ok")
     return redirect(url_for("rise.students", sem=sub["sem"], subject=sub["id"]))
 
 
