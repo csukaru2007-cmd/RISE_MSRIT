@@ -12,13 +12,15 @@
 </p>
 
 <p align="center">
-  <a href="#run-it-on-the-coordinators-laptop-windows">Download RISE.exe</a> ·
+  <a href="https://github.com/csukaru2007-cmd/RISE_MSRIT/releases/latest/download/RISE.exe"><b>Download RISE.exe</b></a> ·
   <a href="#online-test-copy-for-friends">Online test copy</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#about-me">About me</a>
 </p>
 
 ![Home page](docs/screenshots/home.png)
+
+<p align="center"><sub>The yellow bar in the screenshots is from the demo with made-up data; the laptop app has no bar.</sub></p>
 
 ---
 
@@ -57,6 +59,7 @@ There is **no login and no password**: RISE runs only on the coordinator's own l
 
 ---
 
+<a id="the-workflow-step-by-step"></a>
 ## 2. The workflow, step by step
 
 ```
@@ -79,6 +82,7 @@ There is **no login and no password**: RISE runs only on the coordinator's own l
 
 ---
 
+<a id="screens"></a>
 ## 3. Screens
 
 | Uploads | Students |
@@ -142,6 +146,7 @@ Current term (switching asks whether to delete last term's data), rule + cutoff 
 
 ---
 
+<a id="how-it-works"></a>
 ## 4. How it works
 
 ### 4.1 The three Excel files
@@ -216,9 +221,10 @@ Lunch is P4 or P5 (whichever is free in the class timetable).
 
 ---
 
+<a id="run-it-on-the-coordinators-laptop-windows"></a>
 ## 5. Run it on the coordinator's laptop (Windows)
 
-1. Open the **[Actions](../../actions)** tab of this repository → the latest green **Build RISE.exe** run → download **RISE-windows** (or download `RISE.exe` from **[Releases](../../releases)**).
+1. **[Download RISE.exe](https://github.com/csukaru2007-cmd/RISE_MSRIT/releases/latest/download/RISE.exe)** (the newest version, from **[Releases](../../releases)**). No GitHub account is needed.
 2. Put `RISE.exe` anywhere (for example on the Desktop) and double-click it.
 3. A black window opens and RISE opens in the browser by itself. **Keep the black window open** while using RISE; close it to stop.
 4. The data is kept in `C:\Users\<name>\RISE_data\`, **not** next to the .exe, so replacing the .exe with a newer version keeps everything.
@@ -229,6 +235,7 @@ The .exe is built on GitHub's own Windows computers by [`.github/workflows/build
 
 ---
 
+<a id="run-it-from-the-code-any-computer"></a>
 ## 6. Run it from the code (any computer)
 
 Needs Python 3.10 or newer.
@@ -265,6 +272,7 @@ Step-by-step setup: **[docs/DEPLOY_PYTHONANYWHERE.md](docs/DEPLOY_PYTHONANYWHERE
 
 ---
 
+<a id="data-privacy-and-backups"></a>
 ## 8. Data, privacy and backups
 
 - **Real student data never goes to GitHub.** `.gitignore` blocks every Excel file except the empty templates and the fake `sample_data/`, and blocks the database and backup files.
@@ -275,6 +283,7 @@ Step-by-step setup: **[docs/DEPLOY_PYTHONANYWHERE.md](docs/DEPLOY_PYTHONANYWHERE
 
 ---
 
+<a id="testing"></a>
 ## 9. Testing
 
 ```bash
@@ -304,6 +313,7 @@ Fake sample files are made from the real templates by [`tools/make_sample_data.p
 
 ---
 
+<a id="project-structure"></a>
 ## 10. Project structure
 
 ```
@@ -336,6 +346,7 @@ RISE_MSRIT/
 
 ---
 
+<a id="design-decisions"></a>
 ## 11. Design decisions
 
 | Decision | Why |
@@ -355,12 +366,14 @@ RISE_MSRIT/
 
 ---
 
+<a id="waiting-list-later"></a>
 ## 12. Waiting list (later)
 
 - **HoD online view** (“Send to HoD”): a view-only copy the HoD can open from anywhere. Planned, not built yet.
 
 ---
 
+<a id="about-me"></a>
 ## About me
 
 **Sucaru C** · ECE, 1st semester · Ramaiah Institute of Technology
@@ -371,6 +384,7 @@ Guided by **Dr. Rajeshwari S**
 
 ---
 
+<a id="credits"></a>
 ## Credits
 
 - Fonts: [Baloo 2](https://fonts.google.com/specimen/Baloo+2) and [Nunito](https://fonts.google.com/specimen/Nunito), SIL Open Font License (licences in `rise/static/fonts/`).
