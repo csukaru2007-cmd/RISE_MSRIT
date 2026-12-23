@@ -126,11 +126,12 @@
   </div>
   {% if st.check %}
   <ul class="check-list">
-    {% for c in st.check %}<li class="{{ 'ok' if c.ok else 'bad' }}"><span class="tick" aria-hidden="true">{{ '✓' if c.ok else '✕' }}</span>{{ c.text }}</li>{% endfor %}
+    {% for c in st.check %}{% set opt = c.required is defined and not c.required %}<li class="{{ 'ok' if c.ok else ('warn' if opt else 'bad') }}"><span class="tick" aria-hidden="true">{{ '✓' if c.ok else ('!' if opt else '✕') }}</span>{{ c.text }}</li>{% endfor %}
   </ul>
-  {% if st.status in ['checked', 'saved'] %}<p class="pill ok" style="align-self:flex-start">All timetables checked and perfect{% if other_branches %} (every branch){% endif %}</p>{% endif %}
+  {% set warns = st.check|rejectattr('ok')|list %}
+  {% if st.status in ['checked', 'saved'] %}<p class="pill {{ 'warn' if warns else 'ok' }}" style="align-self:flex-start">{% if warns %}No clashes. Ready to save; the yellow items are optional{% else %}All timetables checked and perfect{% endif %}{% if other_branches %} (every branch){% endif %}</p>{% endif %}
   {% else %}
-  <p class="muted">Checks every branch and semester together: no teacher or student booked twice, every class in an R period with its sections free, no room used twice, every subject has its sessions, and the direct list is complete.</p>
+  <p class="muted">Checks every branch and semester together: no teacher or student booked twice, every class in an R period with its sections free, no room used twice, every subject has its sessions, and the direct list is complete. The last two are optional: Save still works if some classes couldn't be placed.</p>
   {% endif %}
   <div class="actions" style="justify-content:space-between">
     <div class="actions">

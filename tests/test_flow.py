@@ -606,3 +606,20 @@ def test_test_site_reset(tmp_path, monkeypatch):
 def test_no_reset_bar_in_laptop_app(client):
     assert "Test website" not in client.get("/").get_data(as_text=True)
     assert client.get("/test/reset").status_code == 404
+
+
+def test_save_allowed_when_only_optional_checks_fail(client):
+    """Couldn't place / teacher-directly are optional: no clashes means Save works."""
+    setup_full(client)
+    client.post("/timetable/make")
+    conn = db(client)
+    un = json.loads(conn.execute("SELECT unplaced FROM timetable_state").fetchone()[0])
+    assert un, "the sample data has a class that can't be placed"
+    r = client.post("/timetable/check", follow_redirects=True).get_data(as_text=True)
+    assert "the yellow items are optional" in r
+    checks = json.loads(conn.execute("SELECT check_result FROM timetable_state").fetchone()[0])
+    assert [c["ok"] for c in checks if c["required"]] == [True] * 4
+    assert not all(c["ok"] for c in checks)
+    client.post("/timetable/save")
+    assert conn.execute("SELECT status FROM timetable_state").fetchone()[0] == "saved"
+    conn.close()

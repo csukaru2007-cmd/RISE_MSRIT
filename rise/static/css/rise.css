@@ -171,9 +171,11 @@ table.tt td { padding: 5px; border-bottom: 1px solid var(--row); vertical-align:
 .check-list li { display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-radius: 14px; font-weight: 800; }
 .check-list li.ok { background: var(--green-bg); color: var(--green); }
 .check-list li.bad { background: var(--red-bg); color: var(--red); }
+.check-list li.warn { background: var(--amber-bg); color: var(--amber); }
 .tick { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #fff; flex: none; font-size: 15px; }
 .ok .tick { background: #22a05a; }
 .bad .tick { background: #d64545; }
+.warn .tick { background: #d99a00; font-weight: 900; }
 .unplaced { padding: 14px 16px; border-radius: 18px; background: var(--red-bg); border: 2px solid var(--red-line); display: flex; flex-direction: column; gap: 10px; }
 textarea.ask { width: 100%; min-height: 84px; border: 2px solid var(--line); border-radius: 14px; padding: 10px; font: 600 13px "Nunito", sans-serif; color: var(--navy); background: #fff; }
 .sess-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 10px; }

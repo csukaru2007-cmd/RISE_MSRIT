@@ -454,8 +454,8 @@ def run_check(conn, sems):
         {sid for u in st["unplaced"] for sid in u["subject_ids"]}  # unplaced ones are already counted above
     left_out = [name for sid, name in listed.items() if sid not in covered]
 
-    def item(ok, good, bad):
-        return {"ok": ok, "text": good if ok else bad}
+    def item(ok, good, bad, required=True):
+        return {"ok": ok, "text": good if ok else bad, "required": required}
 
     def n(x):
         return f"{len(x)} clash{'es' if len(x) != 1 else ''}"
@@ -465,12 +465,15 @@ def run_check(conn, sems):
         item(not slot_bad, "Every class is in the teacher's R period, with all its sections free",
              f"{len(slot_bad)} class(es) are outside an R period or clash with a regular class"),
         item(not room_bad, "No room is used twice at the same time", f"A room is used twice ({n(room_bad)})"),
+        # Optional: the rest of the timetable can be saved; these are handled by hand.
         item(not short, "Every subject has all its sessions",
-             f"{len(short)} session(s) are not placed yet (see Couldn't place)"),
+             f"{len(short)} session(s) couldn't be placed (see Couldn't place). Optional: you can still save, "
+             f"and the teacher handles them directly", required=False),
         item(not left_out, "Teacher-to-handle-directly list is complete",
-             f"Not in the timetable or the direct list: {', '.join(left_out)}"),
+             f"Not in the timetable or the direct list: {', '.join(left_out)}. Optional: you can still save",
+             required=False),
     ]
-    all_ok = all(c["ok"] for c in checks)
+    all_ok = all(c["ok"] for c in checks if c["required"])
     now = dt.datetime.now().isoformat(timespec="seconds")
     conn.execute("UPDATE timetable_state SET status=?, checked_at=?, check_result=? WHERE branch=?",
                  ("checked" if all_ok else "built", now if all_ok else None, json.dumps(checks), KEY))

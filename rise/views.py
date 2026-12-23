@@ -664,9 +664,14 @@ def timetable_direct():
 @bp.route("/timetable/check", methods=["POST"])
 def timetable_check():
     conn = db.get_db()
-    ok, _ = scheduler.run_check(conn, build_sems(conn))
-    flash("All checks passed for every branch. You can save the timetable now." if ok else
-          "Some checks failed. Fix the red items, then Submit for check again.", "ok" if ok else "error")
+    ok, checks = scheduler.run_check(conn, build_sems(conn))
+    optional = [c for c in checks if not c["ok"]] if ok else []
+    if ok and optional:
+        flash("No clashes in any branch. You can save the timetable now; the yellow items are optional "
+              "(those classes are for the teacher to handle directly).", "warn")
+    else:
+        flash("All checks passed for every branch. You can save the timetable now." if ok else
+              "Some checks failed. Fix the red items, then Submit for check again.", "ok" if ok else "error")
     return redirect(url_for("rise.timetable", sem=int_arg("sem")) + "#check")
 
 
