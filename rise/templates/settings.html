@@ -44,6 +44,11 @@
     <label class="field">Combine two branches only up to this many students<input class="input" type="number" min="2" name="combine_limit" value="{{ settings.combine_limit }}"></label>
   </div>
 </section>
+<section class="card" id="hod" aria-label="HoD email">
+  <h2>Report to the HoD</h2>
+  <label class="field" style="max-width:460px">HoD's email (use the official college mail)<input class="input" type="email" name="hod_email" value="{{ settings.hod_email }}" placeholder="hod.cse@college.edu" autocomplete="off"></label>
+  <p class="muted">Used by <b>Email report to HoD</b> in Results and reports on Home. The report has real student marks, so send it only to the HoD's official mail.</p>
+</section>
 <div class="actions end"><button class="btn btn-yellow press" type="submit">Save settings</button></div>
 </form>
 

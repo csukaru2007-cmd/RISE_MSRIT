@@ -47,6 +47,7 @@ DEFAULT_SETTINGS = {
     "good_attendance": 75,
     "combine_limit": 40,  # a shared subject is combined only if both branches together fit
     "combined": [],       # [{sem, subject, teacher}] ticked on the Combine page
+    "hod_email": "",      # Email report to HoD (Home): the HoD's official college mail
 }
 
 

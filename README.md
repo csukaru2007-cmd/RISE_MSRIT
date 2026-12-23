@@ -105,6 +105,7 @@ There is **no login and no password**: RISE runs only on the coordinator's own l
 - **Improvement check (CIE 3 only).**
 - **Charts and weakest subjects** appear only when **one semester** is picked. With *All*, it says “Pick a semester to see the charts”.
 - **Download report (Excel):** *All* gives one sheet per semester; a picked semester gives only its sheet.
+- **✉ Email report to HoD:** downloads the report and opens Gmail with the HoD's email (saved once in Settings), the subject and a short summary filled in (students, below cutoff, in remedial, classes held, attendance, CIE 3 results). Gmail can't attach files by itself, so the page reminds her to attach the downloaded file. *Use another mail app* opens the computer's own mail program instead.
 
 ### Uploads
 Three cards (Student marks, Faculty, Class timetable). Each has *Download template*, a drop box and a status line. After a file is dropped, a check table lists every problem **before anything is saved**, with *Cancel* and *Confirm and save*.
@@ -357,7 +358,7 @@ RISE_MSRIT/
 
 ## 12. Waiting list (later)
 
-- **HoD online view** (“Send to HoD”): a view-only copy the HoD can open from anywhere. Planned, not built yet.
+- ~~HoD online view~~: replaced by **Email report to HoD** (the HoD gets the report by mail).
 
 ---
 

@@ -3,6 +3,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import tempfile
 
@@ -190,6 +191,33 @@ def report_download():
                                        request.args.get("subject") or None)
     name = f"RISE report {b} {'Sem ' + str(sem) if sem in sems else 'all sems'}.xlsx"
     return send_file(buf, mimetype=XLSX, as_attachment=True, download_name=name)
+
+
+@bp.route("/report/email")
+def report_email():
+    """Email report to HoD: download the Excel report and open Gmail with everything filled in."""
+    import urllib.parse
+    conn = db.get_db()
+    b = branch()
+    s = S()
+    sems = sems_present(conn, b)
+    sem = int_arg("sem")
+    pick = [sem] if sem in sems else sems
+    section = request.args.get("section") or None
+    subject = request.args.get("subject") or None
+    to = s.get("hod_email", "")
+    subj = f"RISE remedial classes report: {b}, " + (f"Sem {sem}" if sem in sems else "all semesters")
+    body = reports.hod_summary(conn, b, pick, s, section, subject, ("Odd" if s["term"] == "odd" else "Even") + " term")
+    gmail = "https://mail.google.com/mail/?" + urllib.parse.urlencode(
+        {"view": "cm", "fs": "1", "to": to, "su": subj, "body": body}, quote_via=urllib.parse.quote)
+    mailto = f"mailto:{urllib.parse.quote(to)}?" + urllib.parse.urlencode(
+        {"subject": subj, "body": body}, quote_via=urllib.parse.quote)
+    report_url = url_for("rise.report_download", sem=sem if sem in sems else "", section=section or "",
+                         subject=subject or "")
+    name = f"RISE report {b} {'Sem ' + str(sem) if sem in sems else 'all sems'}.xlsx"
+    return render_template("email_hod.html", title="Email report to HoD", to=to, subj=subj, body=body,
+                           gmail=gmail, mailto=mailto, report_url=report_url, file_name=name,
+                           back=url_for("rise.home", sem=sem or "", section=section or "", subject=subject or ""))
 
 
 # ------------------------------------------------------------------ uploads
@@ -856,6 +884,11 @@ def settings_save():
     db.set_setting("two_sessions_from", number("two_sessions_from", 1, 500, s["two_sessions_from"]), conn)
     db.set_setting("good_attendance", number("good_attendance", 1, 100, s["good_attendance"]), conn)
     db.set_setting("combine_limit", number("combine_limit", 2, 500, s["combine_limit"]), conn)
+    hod = (request.form.get("hod_email") or "").strip()
+    if hod and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", hod):
+        flash(f"{hod} is not an email address, so the HoD's email was not changed.", "error")
+    elif request.form.get("hod_email") is not None:
+        db.set_setting("hod_email", hod, conn)
     start = request.form.get("start_date", "")
     if start:
         try:

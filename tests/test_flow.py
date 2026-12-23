@@ -606,3 +606,20 @@ def test_test_site_reset(tmp_path, monkeypatch):
 def test_no_reset_bar_in_laptop_app(client):
     assert "Test website" not in client.get("/").get_data(as_text=True)
     assert client.get("/test/reset").status_code == 404
+
+
+def test_email_report_to_hod(client):
+    setup_full(client)
+    page = client.get("/report/email?sem=3").get_data(as_text=True)
+    assert "not saved yet" in page
+    base = {"min_size": "3", "max_size": "40", "two_sessions_from": "16", "good_attendance": "75", "combine_limit": "40"}
+    r = client.post("/settings", data={**base, "hod_email": "not an email"}, follow_redirects=True)
+    assert "is not an email address" in r.get_data(as_text=True)
+    client.post("/settings", data={**base, "hod_email": "hod.test@example.edu"})
+    assert 'value="hod.test@example.edu"' in client.get("/settings").get_data(as_text=True)
+    assert "Email report to HoD" in client.get("/?sem=3").get_data(as_text=True)
+    page = client.get("/report/email?sem=3").get_data(as_text=True)
+    assert "https://mail.google.com/mail/?view=cm" in page and "hod.test%40example.edu" in page
+    assert "In remedial classes:" in page and "Sem 3" in page and "paperclip" in page
+    assert "/report.xlsx?sem=3" in page
+    assert client.get("/report.xlsx?sem=3").status_code == 200

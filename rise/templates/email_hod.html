@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block subtitle %}<a href="{{ back }}" style="font-weight:800">← Back to Home</a>{% endblock %}
+{% block body %}
+{% if not to %}
+<div class="warnbox">The HoD's email is not saved yet. Add it once in <a href="{{ url_for('rise.settings_page') }}#hod">Settings → Report to the HoD</a>, then come back.</div>
+{% endif %}
+<section class="card" aria-label="Send">
+  <div class="card-head"><h2>Send the report</h2><span class="muted">Needs internet only for sending</span></div>
+  <ol class="steps">
+    <li><b>Press the yellow button.</b> RISE downloads <code>{{ file_name }}</code> and opens Gmail with the address, subject and summary filled in.</li>
+    <li><b>Attach the file.</b> In Gmail press the paperclip 📎 and pick <code>{{ file_name }}</code> from Downloads. (Gmail can't attach it by itself.)</li>
+    <li><b>Press Send.</b></li>
+  </ol>
+  <div class="actions">
+    <a class="btn btn-yellow press" href="{{ gmail }}" target="_blank" rel="noopener" data-also-download="{{ report_url }}" {% if not to %}aria-disabled="true" style="pointer-events:none;opacity:.5"{% endif %}>Download report and open Gmail</a>
+    <a class="btn btn-second press" href="{{ report_url }}">Download report only</a>
+    <a class="btn btn-second press" href="{{ mailto }}">Use another mail app</a>
+  </div>
+</section>
+<section class="card" aria-label="Mail">
+  <h2>The mail</h2>
+  <div class="pairs">
+    <div><span class="muted">To</span> <b>{{ to or '—' }}</b></div>
+    <div><span class="muted">Subject</span> <b>{{ subj }}</b></div>
+    <div><span class="muted">Attachment</span> <b>{{ file_name }}</b></div>
+  </div>
+  <textarea class="ask" id="hod-body" readonly rows="18">{{ body }}</textarea>
+  <div class="actions end"><button type="button" class="btn btn-second" data-copy="hod-body">Copy text</button></div>
+</section>
+{% endblock %}

@@ -110,3 +110,44 @@ def weakest_subjects(rows, limit=8):
                     "avg": round(sum(scored) / len(scored))})
     out.sort(key=lambda x: (-x["pct"], x["avg"]))
     return out[:limit]
+
+
+def hod_summary(conn, branch, sems, settings, section=None, subject_name=None, term_label=""):
+    """Short plain-text summary for the HoD's mail: readable on a phone."""
+    rows = gather(conn, branch, sems, settings, section, subject_name)
+    imp = improvement(rows, settings["good_attendance"])
+    st = stats(rows, imp)
+    q = ",".join("?" * len(sems)) or "NULL"
+    held = conn.execute(f"SELECT COUNT(*) FROM class_days cd JOIN sessions se ON se.id = cd.session_id "
+                        f"WHERE cd.status='held' AND se.branch=? AND se.sem IN ({q})", (branch, *sems)).fetchone()[0]
+    t = imp["table"]
+    crossed = t["crossed"]["good"] + t["crossed"]["low"]
+    improved = t["improved"]["good"] + t["improved"]["low"]
+    same = t["same"]["good"] + t["same"]["low"]
+    which = ("Sem " + ", ".join(map(str, sems))) if sems else "no semesters yet"
+    filt = "".join(f", {x}" for x in (f"Section {section}" if section else "", subject_name or "") if x)
+    lines = [
+        "Dear Sir/Madam,",
+        "",
+        f"Please find attached the remedial classes report for {branch}, {which}{filt} ({term_label}).",
+        "",
+        "Summary",
+        f"- Students: {st['students']}",
+        f"- Below the cutoff: {st['below']}",
+        f"- In remedial classes: {st['remedial']}",
+        f"- Remedial classes held so far: {held}",
+        "- Average attendance in remedial classes: " + (f"{st['attendance']}%" if st["attendance"] is not None
+                                                         else "not marked yet"),
+    ]
+    if imp["total"]:
+        lines += [
+            "",
+            f"After CIE 3 ({imp['total']} remedial student-subjects checked):",
+            f"- Crossed the cutoff: {crossed}",
+            f"- Improved, still below: {improved}",
+            f"- No change or dropped: {same}",
+        ]
+    else:
+        lines += ["", "CIE 3 marks are not in yet, so the improvement check will come in the next report."]
+    lines += ["", "The full details are in the attached Excel file.", "", "Regards,", "Remedial Classes Coordinator"]
+    return "\n".join(lines)

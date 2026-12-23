@@ -220,4 +220,13 @@
     document.getElementById("confirm-form").addEventListener("change", check);
     document.querySelectorAll("#confirm-form [data-select]").forEach(function (b) { b.addEventListener("click", function () { setTimeout(check, 0); }); });
   }
+
+  // Email report to HoD: one button downloads the report and opens Gmail in a new tab.
+  document.querySelectorAll("[data-also-download]").forEach(function (a) {
+    a.addEventListener("click", function () {
+      var d = document.createElement("a");
+      d.href = a.getAttribute("data-also-download"); d.setAttribute("download", "");
+      document.body.appendChild(d); d.click(); d.remove();
+    });
+  });
 })();
