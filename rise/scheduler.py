@@ -450,7 +450,8 @@ def run_check(conn, sems):
     listed = {r["id"]: f"{r['name']} ({r['branch']})" for r in conn.execute(
         f"SELECT DISTINCT s.id, s.name, s.branch FROM subjects s JOIN remedial r ON r.subject_id = s.id "
         f"WHERE s.sem IN ({q})", list(sems))}
-    covered = {s["subject_id"] for s in rows} | {sid for d in st["direct"] for sid in d["subject_ids"]}
+    covered = {s["subject_id"] for s in rows} | {sid for d in st["direct"] for sid in d["subject_ids"]} | \
+        {sid for u in st["unplaced"] for sid in u["subject_ids"]}  # unplaced ones are already counted above
     left_out = [name for sid, name in listed.items() if sid not in covered]
 
     def item(ok, good, bad):
