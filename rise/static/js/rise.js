@@ -182,29 +182,109 @@
     upd();
   });
 
-  // Faculty preview: tap a period to change E -> F -> R, then save that teacher's week.
-  document.querySelectorAll("[data-fac]").forEach(function (form) {
-    var hidden = form.querySelector("[data-fac-grid]"), original = hidden.value;
+  // Week grids (Faculty, Class timetable, Add teacher): tap a period to change it, then save.
+  // data-cycle="EFR" (teachers: E -> F -> R) or "EF" (sections: E <-> F).
+  function weekGrid(form) {
+    var hidden = form.querySelector("[data-fac-grid]");
+    var cycle = form.getAttribute("data-cycle") || "EFR";
     var save = form.querySelector(".fac-save"), rCount = form.querySelector("[data-fac-r]");
-    var next = { E: "F", F: "R", R: "E" };
+    var undo = form.querySelector("[data-fac-undo]");
+    form.weekOriginal = hidden.value;
     function refresh() {
-      var g = hidden.value;
+      var g = hidden.value, original = form.weekOriginal, track = form.hasAttribute("data-fac");
       form.querySelectorAll(".fac-cell").forEach(function (c) {
-        var v = g[+c.getAttribute("data-i")];
-        c.textContent = v; c.className = "fac-cell v" + v + (v !== original[+c.getAttribute("data-i")] ? " changed" : "");
+        var i = +c.getAttribute("data-i"), v = g[i];
+        c.textContent = v;
+        c.className = "fac-cell v" + v + (track && v !== original[i] ? " changed" : "");
+        c.setAttribute("aria-label", c.getAttribute("aria-label").replace(/: .$/, ": " + v));
       });
-      rCount.textContent = (g.match(/R/g) || []).length;
-      save.hidden = g === original;
+      if (rCount) rCount.textContent = (g.match(/R/g) || []).length;
+      if (save) save.hidden = g === original;
     }
+    form.weekRefresh = refresh;
     form.querySelectorAll(".fac-cell").forEach(function (c) {
       c.addEventListener("click", function () {
         var i = +c.getAttribute("data-i"), g = hidden.value;
-        hidden.value = g.slice(0, i) + next[g[i]] + g.slice(i + 1);
+        var v = cycle[(cycle.indexOf(g[i]) + 1) % cycle.length];
+        hidden.value = g.slice(0, i) + v + g.slice(i + 1);
         refresh();
       });
     });
-    form.querySelector("[data-fac-undo]").addEventListener("click", function () { hidden.value = original; refresh(); });
-  });
+    if (undo) undo.addEventListener("click", function () { hidden.value = form.weekOriginal; refresh(); });
+    form.addEventListener("input", function (e) {
+      if (save && e.target.name === "classroom") save.hidden = false;
+    });
+  }
+  document.querySelectorAll("[data-fac], [data-week]").forEach(weekGrid);
+
+  // + Add teacher: a teacher already in another faculty file starts with their E periods filled in.
+  var addT = document.getElementById("add-teacher-form");
+  if (addT) {
+    var known = JSON.parse(document.getElementById("known-teachers").textContent);
+    var nameIn = addT.querySelector("[name=teacher]"), info = addT.querySelector("[data-known]");
+    var gridIn = addT.querySelector("[data-fac-grid]"), last = null;
+    nameIn.addEventListener("input", function () {
+      var k = nameIn.value.trim().replace(/\s+/g, " ").toLowerCase(), t = known[k] || null;
+      if (t === last) return;
+      last = t;
+      var g = gridIn.value.split("").map(function (v) { return v === "E" ? "F" : v; });
+      if (t) t.e.forEach(function (i) { g[i] = "E"; });
+      gridIn.value = g.join("");
+      info.hidden = !t;
+      if (t) info.textContent = t.name + " is already in " + t.where + ": their E periods are filled in.";
+      addT.weekRefresh();
+    });
+  }
+
+  // Add class: tap an empty box in the timetable grid; the warnings update while she picks.
+  var addC = document.getElementById("add-class-form");
+  if (addC) {
+    var teachersBy = JSON.parse(document.getElementById("add-teachers").textContent);
+    var subj = addC.querySelector("[name=subject_id]"), tSel = addC.querySelector("[name=teacher]");
+    var list = addC.querySelector("[data-add-checks]"), anyway = addC.querySelector("[data-add-anyway]");
+    var note = addC.querySelector("[data-add-note]"), timer = null;
+    function fillTeachers() {
+      var mine = teachersBy[subj.value] || [], cur = tSel.value;
+      tSel.querySelectorAll("option").forEach(function (o) {
+        o.hidden = mine.length && mine.indexOf(o.value) < 0 && o.value !== "";
+      });
+      tSel.value = mine.indexOf(cur) >= 0 ? cur : (mine[0] || "");
+    }
+    function check() {
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        var fd = new FormData(addC);
+        fetch(addC.getAttribute("data-check-url"), { method: "POST", body: fd })
+          .then(function (r) { return r.json(); })
+          .then(function (res) {
+            list.innerHTML = "";
+            var bad = 0;
+            res.items.forEach(function (it) {
+              var li = document.createElement("li");
+              li.className = it.ok ? "ok" : "bad";
+              li.innerHTML = '<span class="tick" aria-hidden="true">' + (it.ok ? "✓" : "✕") + "</span>";
+              li.appendChild(document.createTextNode(it.text));
+              list.appendChild(li);
+              if (!it.ok) bad++;
+            });
+            note.hidden = !bad;
+            anyway.textContent = bad ? "Add class anyway" : "Add class";
+          });
+      }, 150);
+    }
+    document.querySelectorAll("[data-add-slot]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        addC.querySelector("[name=day]").value = b.getAttribute("data-day");
+        addC.querySelector("[name=period]").value = b.getAttribute("data-period");
+        addC.querySelector("[data-text=slot]").textContent = b.getAttribute("data-label");
+        fillTeachers();
+        check();
+        addC.closest("dialog").showModal();
+      });
+    });
+    subj.addEventListener("change", function () { fillTeachers(); check(); });
+    addC.addEventListener("input", check);
+  }
 
   // Students page: a confirmed list only needs "Save changes" after a tick changes.
   var saveBtn = document.querySelector("[data-save-changes]");

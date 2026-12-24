@@ -322,8 +322,9 @@ def students():
     conn = db.get_db()
     b = branch()
     s = S()
-    sems = sems_present(conn, b)
     tab = request.args.get("tab", "remedial")
+    # faculty and class weeks can be typed in for any semester of the term, even before a file is uploaded
+    sems = list(term_sems()) if tab in ("faculty", "classes") else sems_present(conn, b)
     sem = int_arg("sem")
     if sem not in sems:
         sem = sems[0] if sems else None
@@ -341,8 +342,22 @@ def students():
             others[f["id"]] = [f"{r['branch']} Sem {r['sem']} {r['subject']}" for r in conn.execute(
                 f"SELECT * FROM faculty WHERE lower(trim(teacher))=lower(trim(?)) AND id<>? AND sem IN ({tq}) "
                 f"ORDER BY branch, sem", (f["teacher"], f["id"], *term_sems()))]
+        # for + Add teacher: names and E periods already known from any faculty file of the term
+        known = {}
+        for r in conn.execute(f"SELECT teacher, grid, branch, sem, subject FROM faculty WHERE sem IN ({tq}) "
+                              f"ORDER BY teacher", term_sems()):
+            k = r["teacher"].strip().lower()
+            e = known.setdefault(k, {"name": r["teacher"].strip(), "e": set(), "where": []})
+            e["e"].update(i for i, v in enumerate(r["grid"]) if v == "E")
+            e["where"].append(f"{r['branch']} Sem {r['sem']} ({r['subject']})")
+        known = {k: {"name": v["name"], "e": sorted(v["e"]), "where": "; ".join(v["where"])} for k, v in known.items()}
         return render_template("students.html", **ctx, subjects=subs, subject=None, faculty=fac, counts=counts,
-                               fac_others=others)
+                               fac_others=others, known_teachers=known)
+    if tab == "classes":
+        secs = conn.execute("SELECT * FROM sections WHERE branch=? AND sem=? ORDER BY section", (b, sem)).fetchall()
+        n_st = {r[0]: r[1] for r in conn.execute(
+            "SELECT section, COUNT(*) FROM students WHERE branch=? AND sem=? GROUP BY section", (b, sem))}
+        return render_template("students.html", **ctx, subjects=subs, subject=None, sections=secs, n_st=n_st)
     sid = int_arg("subject")
     subject = next((x for x in subs if x["id"] == sid), subs[0] if subs else None)
     rule = s["rules"][str(sem)]
@@ -503,6 +518,142 @@ def faculty_save():
     return redirect(url_for("rise.students", sem=row["sem"], tab="faculty") + f"#fac-{row['id']}")
 
 
+def _hand_edit_note(conn):
+    """A change by hand in the faculty or class weeks: the timetable needs a new check."""
+    if scheduler.state(conn)["status"] != "none":
+        scheduler.mark_edited(conn)
+        flash("The timetable now shows any clash this causes in red. Press Submit for check again.", "warn")
+
+
+def _grid_or_400(allowed):
+    grid = (request.form.get("grid") or "").upper()
+    if len(grid) != config.N_SLOTS or set(grid) - set(allowed):
+        abort(400)
+    return grid
+
+
+@bp.route("/students/faculty/add", methods=["POST"])
+def faculty_add():
+    """+ Add teacher: one row (teacher, subject, week) without uploading the faculty file again."""
+    conn = db.get_db()
+    sem = int_arg("sem")
+    teacher = " ".join((request.form.get("teacher") or "").split())
+    subject = " ".join((request.form.get("subject") or "").split())
+    if sem not in term_sems() or not teacher or not subject:
+        flash("Type the teacher's name and the subject.", "warn")
+        return redirect(url_for("rise.students", sem=sem, tab="faculty"))
+    grid = _grid_or_400("EFR")
+    if conn.execute("SELECT 1 FROM faculty WHERE branch=? AND sem=? AND lower(teacher)=lower(?) AND lower(subject)=lower(?)",
+                    (branch(), sem, teacher, subject)).fetchone():
+        flash(f"{teacher} already teaches {subject} in Sem {sem}. Change their week in the list below.", "warn")
+        return redirect(url_for("rise.students", sem=sem, tab="faculty"))
+    cur = conn.execute("INSERT INTO faculty(branch, sem, teacher, subject, grid) VALUES (?,?,?,?,?)",
+                       (branch(), sem, teacher, subject, grid))
+    conn.commit()
+    flash(f"{teacher} added for {subject} with {grid.count('R')} R periods.", "ok")
+    _hand_edit_note(conn)
+    return redirect(url_for("rise.students", sem=sem, tab="faculty") + f"#fac-{cur.lastrowid}")
+
+
+@bp.route("/students/faculty/edit", methods=["POST"])
+def faculty_edit():
+    """Edit: change a teacher row's name or subject."""
+    conn = db.get_db()
+    row = conn.execute("SELECT * FROM faculty WHERE id=? AND branch=?", (int_arg("faculty_id"), branch())).fetchone()
+    if row is None:
+        abort(404)
+    teacher = " ".join((request.form.get("teacher") or "").split())
+    subject = " ".join((request.form.get("subject") or "").split())
+    if not teacher or not subject:
+        flash("Type the teacher's name and the subject.", "warn")
+    else:
+        conn.execute("UPDATE faculty SET teacher=?, subject=? WHERE id=?", (teacher, subject, row["id"]))
+        conn.commit()
+        flash(f"Saved: {teacher} · {subject}.", "ok")
+        if (teacher, subject) != (row["teacher"], row["subject"]):
+            _hand_edit_note(conn)
+    return redirect(url_for("rise.students", sem=row["sem"], tab="faculty") + f"#fac-{row['id']}")
+
+
+@bp.route("/students/faculty/remove", methods=["POST"])
+def faculty_remove():
+    conn = db.get_db()
+    row = conn.execute("SELECT * FROM faculty WHERE id=? AND branch=?", (int_arg("faculty_id"), branch())).fetchone()
+    if row is None:
+        abort(404)
+    conn.execute("DELETE FROM faculty WHERE id=?", (row["id"],))
+    conn.commit()
+    flash(f"{row['teacher']} ({row['subject']}) removed from Sem {row['sem']}.", "ok")
+    if scheduler.state(conn)["status"] != "none":
+        scheduler.mark_edited(conn)
+        n = conn.execute("SELECT COUNT(*) FROM sessions WHERE lower(teacher)=lower(?) AND sem=?",
+                         (row["teacher"], row["sem"])).fetchone()[0]
+        flash((f"{row['teacher']} still has {n} remedial class(es) in the timetable: they show red now. Change "
+               f"the teacher there or press Make timetable again." if n else
+               "Press Submit for check again."), "warn")
+    return redirect(url_for("rise.students", sem=row["sem"], tab="faculty"))
+
+
+@bp.route("/students/classes/save", methods=["POST"])
+def classes_save():
+    """Class timetable tab: change a section's E / F week or its classroom by hand."""
+    conn = db.get_db()
+    row = conn.execute("SELECT * FROM sections WHERE id=? AND branch=?", (int_arg("section_id"), branch())).fetchone()
+    if row is None:
+        abort(404)
+    grid = _grid_or_400("EF")
+    room = " ".join((request.form.get("classroom") or "").split()) or row["classroom"]
+    conn.execute("UPDATE sections SET grid=?, classroom=? WHERE id=?", (grid, room, row["id"]))
+    conn.commit()
+    changed = sum(1 for a, c in zip(row["grid"], grid) if a != c)
+    flash(f"Section {row['section']} saved: {changed} period{'s' if changed != 1 else ''} changed"
+          + (f", classroom {room}" if room != row["classroom"] else "") + ".", "ok")
+    if changed:
+        _hand_edit_note(conn)
+    return redirect(url_for("rise.students", sem=row["sem"], tab="classes") + f"#sec-{row['id']}")
+
+
+@bp.route("/students/classes/add", methods=["POST"])
+def classes_add():
+    conn = db.get_db()
+    sem = int_arg("sem")
+    sec = " ".join((request.form.get("section") or "").split()).upper()
+    room = " ".join((request.form.get("classroom") or "").split())
+    if sem not in term_sems() or not sec or not room:
+        flash("Type the section and its classroom.", "warn")
+        return redirect(url_for("rise.students", sem=sem, tab="classes"))
+    grid = _grid_or_400("EF")
+    try:
+        cur = conn.execute("INSERT INTO sections(branch, sem, section, classroom, grid) VALUES (?,?,?,?,?)",
+                           (branch(), sem, sec, room, grid))
+    except sqlite3.IntegrityError:
+        flash(f"Section {sec} is already in Sem {sem}.", "warn")
+        return redirect(url_for("rise.students", sem=sem, tab="classes"))
+    conn.commit()
+    flash(f"Section {sec} added (classroom {room}).", "ok")
+    _hand_edit_note(conn)
+    return redirect(url_for("rise.students", sem=sem, tab="classes") + f"#sec-{cur.lastrowid}")
+
+
+@bp.route("/students/classes/remove", methods=["POST"])
+def classes_remove():
+    conn = db.get_db()
+    row = conn.execute("SELECT * FROM sections WHERE id=? AND branch=?", (int_arg("section_id"), branch())).fetchone()
+    if row is None:
+        abort(404)
+    n = conn.execute("SELECT COUNT(*) FROM students WHERE branch=? AND sem=? AND section=?",
+                     (row["branch"], row["sem"], row["section"])).fetchone()[0]
+    if n and request.form.get("confirm", "").strip() != "DELETE":
+        flash(f"Section {row['section']} has {n} students. Type DELETE to remove it.", "warn")
+        return redirect(url_for("rise.students", sem=row["sem"], tab="classes") + f"#sec-{row['id']}")
+    conn.execute("DELETE FROM sections WHERE id=?", (row["id"],))
+    conn.commit()
+    flash(f"Section {row['section']} removed from Sem {row['sem']}'s class timetable"
+          + (f". Its {n} students stay in the student list." if n else "."), "ok")
+    _hand_edit_note(conn)
+    return redirect(url_for("rise.students", sem=row["sem"], tab="classes"))
+
+
 @bp.route("/students/add_subject", methods=["POST"])
 def students_add_subject():
     conn = db.get_db()
@@ -572,12 +723,27 @@ def timetable():
     rooms = sorted({x["classroom"] for x in conn.execute("SELECT classroom FROM sections")})
     unplaced = [dict(u, ask=ask_teacher_text(conn, b, u)) for u in st["unplaced"]]
     has_attendance = conn.execute("SELECT 1 FROM attendance LIMIT 1").fetchone() is not None
+    add_subjects, add_teachers = [], {}
+    if sem is not None:
+        for r in conn.execute("SELECT s.id, s.name, COUNT(*) n, GROUP_CONCAT(DISTINCT st.section) secs "
+                              "FROM remedial r JOIN subjects s ON s.id=r.subject_id JOIN students st ON st.id=r.student_id "
+                              "WHERE s.branch=? AND s.sem=? GROUP BY s.id ORDER BY s.name", (b, sem)):
+            secs = ", ".join(sorted((r["secs"] or "").split(",")))
+            add_subjects.append({"id": r["id"], "label": f"{r['name']} · {r['n']} students · Sec {secs}"})
+            add_teachers[r["id"]] = [f["teacher"] for f in conn.execute(
+                "SELECT DISTINCT teacher FROM faculty WHERE branch=? AND sem=? AND lower(subject)=lower(?) "
+                "ORDER BY teacher", (b, sem, r["name"]))]
+        all_teachers = [r[0] for r in conn.execute("SELECT DISTINCT teacher FROM faculty WHERE sem=? ORDER BY teacher",
+                                                   (sem,))]
+    else:
+        all_teachers = []
     return render_template("timetable.html", title="Timetable", st=st, sems=sems, tab_sems=tab_sems, sem=sem,
                            grid=grid, clash=clash, panel=panel, rooms=rooms, unplaced=unplaced,
                            direct=st["direct"], n_sessions=len(all_sessions), has_attendance=has_attendance,
                            sem_sessions=[se for se in all_sessions if se["sem"] == sem],
                            n_combined=len({se["combo"] for se in all_sessions if se["combo"]}),
-                           other_branches=[x for x in s["branches"] if x != b])
+                           other_branches=[x for x in s["branches"] if x != b],
+                           add_subjects=add_subjects, add_teachers=add_teachers, all_teachers=all_teachers)
 
 
 def _rebuild(overrides=None):
@@ -638,6 +804,54 @@ def timetable_place():
     room = (request.form.get("room") or "").strip() or "Room to be fixed"
     if scheduler.place_unplaced(conn, int_arg("index", -1), day, period, room):
         flash("Class placed by hand. Red means it clashes; Submit for check shows what is wrong.", "ok")
+    return redirect(url_for("rise.timetable", sem=int_arg("sem")))
+
+
+def _add_form():
+    day, period = int_arg("day", -1), int_arg("period", -1)
+    if not (0 <= day < config.N_DAYS and 0 <= period < config.N_PERIODS):
+        abort(400)
+    return (int_arg("subject_id"), (request.form.get("teacher") or "").strip(), day, period,
+            " ".join((request.form.get("room") or "").split()))
+
+
+@bp.route("/timetable/add_check", methods=["POST"])
+def timetable_add_check():
+    """Live warnings for Add class (the dialog asks while she picks)."""
+    conn = db.get_db()
+    sid, teacher, day, period, room = _add_form()
+    sub = conn.execute("SELECT * FROM subjects WHERE id=? AND branch=?", (sid, branch())).fetchone()
+    if sub is None or not teacher:
+        return {"items": []}
+    return {"items": [{"ok": ok, "text": t} for ok, t in
+                      scheduler.slot_problems(conn, branch(), sub["sem"], sid, teacher, day, period, room)]}
+
+
+@bp.route("/timetable/add", methods=["POST"])
+def timetable_add():
+    conn = db.get_db()
+    sid, teacher, day, period, room = _add_form()
+    sub = conn.execute("SELECT * FROM subjects WHERE id=? AND branch=?", (sid, branch())).fetchone()
+    if sub is None or not teacher:
+        flash("Pick the subject and the teacher.", "warn")
+        return redirect(url_for("rise.timetable", sem=int_arg("sem")))
+    bad = [t for ok, t in scheduler.slot_problems(conn, branch(), sub["sem"], sid, teacher, day, period, room) if not ok]
+    scheduler.add_class(conn, branch(), sub["sem"], sid, teacher, day, period, room)
+    if bad:
+        flash(f"{sub['name']} added at {config.slot_label(day, period)}. It shows red: {'; '.join(bad)}. "
+              f"Submit for check won't pass until it is fixed.", "warn")
+    else:
+        flash(f"{sub['name']} added at {config.slot_label(day, period)}. No clash. Press Submit for check again.", "ok")
+    return redirect(url_for("rise.timetable", sem=sub["sem"]))
+
+
+@bp.route("/timetable/delete", methods=["POST"])
+def timetable_delete():
+    conn = db.get_db()
+    row = scheduler.delete_class(conn, int_arg("session_id"))
+    if row is not None:
+        flash(f"{row['group_label']} on {config.slot_label(row['day'], row['period'])} deleted"
+              + (" (in both branches)" if row["combo"] else "") + ". Press Submit for check again.", "ok")
     return redirect(url_for("rise.timetable", sem=int_arg("sem")))
 
 

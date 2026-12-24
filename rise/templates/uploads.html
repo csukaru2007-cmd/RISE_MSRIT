@@ -48,6 +48,7 @@
     </tbody>
   </table></div>
   {% endif %}
+  {% if c.kind != 'marks' and p.data.sems %}<p class="info-box">Saving replaces {{ 'the teachers' if c.kind == 'faculty' else 'the sections' }} of Sem {{ p.data.sems|join(', ') }} in {{ branch }}, including anything added or changed by hand in RISE. Other semesters stay as they are.</p>{% endif %}
   <div class="actions end">
     <form method="post" action="{{ url_for('rise.upload_cancel', kind=c.kind) }}"><button class="btn btn-second press" type="submit">Cancel</button></form>
     <form method="post" action="{{ url_for('rise.upload_confirm', kind=c.kind) }}"><button class="btn btn-yellow press" type="submit" {% if not p.data.sems %}disabled{% endif %}>Confirm and save</button></form>

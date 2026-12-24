@@ -623,3 +623,139 @@ def test_save_allowed_when_only_optional_checks_fail(client):
     client.post("/timetable/save")
     assert conn.execute("SELECT status FROM timetable_state").fetchone()[0] == "saved"
     conn.close()
+
+
+def test_add_edit_remove_teacher_by_hand(client):
+    setup_full(client)
+    conn = db(client)
+    page = client.get("/students?sem=3&tab=faculty").get_data(as_text=True)
+    assert "+ Add teacher" in page and "Class timetable" in page and 'id="known-teachers"' in page
+    # a sem with no faculty file still opens, so a teacher can be typed in
+    assert "+ Add teacher" in client.get("/students?sem=7&tab=faculty").get_data(as_text=True)
+    grid = "R" * 48
+    r = client.post("/students/faculty/add", data={"sem": 3, "teacher": "  Dr.  New Teacher ", "subject": "Data Structures",
+                                                   "grid": grid}, follow_redirects=True).get_data(as_text=True)
+    assert "Dr. New Teacher added for Data Structures with 48 R periods" in r
+    row = conn.execute("SELECT * FROM faculty WHERE teacher='Dr. New Teacher'").fetchone()
+    assert row["sem"] == 3 and row["grid"] == grid
+    # the same teacher + subject twice is refused
+    r = client.post("/students/faculty/add", data={"sem": 3, "teacher": "dr. new teacher", "subject": "data structures",
+                                                   "grid": grid}, follow_redirects=True).get_data(as_text=True)
+    assert "already teaches" in r
+    assert conn.execute("SELECT COUNT(*) FROM faculty WHERE lower(teacher)='dr. new teacher'").fetchone()[0] == 1
+    assert client.post("/students/faculty/add", data={"sem": 3, "teacher": "X", "subject": "Y",
+                                                      "grid": "Q" * 48}).status_code == 400
+    assert "Type the teacher" in client.post("/students/faculty/add", data={"sem": 3, "teacher": "", "subject": "Y",
+                                             "grid": grid}, follow_redirects=True).get_data(as_text=True)
+    # known teachers carry their E periods for the dialog
+    page = client.get("/students?sem=5&tab=faculty").get_data(as_text=True)
+    assert "dr. new teacher" in page
+    # edit name / subject
+    client.post("/students/faculty/edit", data={"faculty_id": row["id"], "teacher": "Dr. Renamed", "subject": "Maths"})
+    assert conn.execute("SELECT teacher, subject FROM faculty WHERE id=?", (row["id"],)).fetchone()[:] == ("Dr. Renamed", "Maths")
+    # remove
+    r = client.post("/students/faculty/remove", data={"faculty_id": row["id"]}, follow_redirects=True).get_data(as_text=True)
+    assert "removed from Sem 3" in r
+    assert conn.execute("SELECT 1 FROM faculty WHERE id=?", (row["id"],)).fetchone() is None
+    # another branch's row can't be touched
+    client.post("/branch", data={"branch": "CSE (Cyber Security)"})
+    f = conn.execute("SELECT id FROM faculty LIMIT 1").fetchone()[0]
+    assert client.post("/students/faculty/remove", data={"faculty_id": f}).status_code == 404
+    conn.close()
+
+
+def test_class_timetable_by_hand(client):
+    setup_full(client)
+    client.post("/timetable/make")
+    client.post("/timetable/check")
+    conn = db(client)
+    sec = conn.execute("SELECT * FROM sections WHERE sem=3 ORDER BY section LIMIT 1").fetchone()
+    page = client.get("/students?sem=3&tab=classes").get_data(as_text=True)
+    assert f"Section {sec['section']}" in page and "+ Add section" in page and "Remove section" in page
+    g = ("E" if sec["grid"][0] == "F" else "F") + sec["grid"][1:]
+    r = client.post("/students/classes/save", data={"section_id": sec["id"], "grid": g, "classroom": "NEW-1"},
+                    follow_redirects=True).get_data(as_text=True)
+    assert "1 period changed, classroom NEW-1" in r and "Submit for check again" in r
+    assert conn.execute("SELECT grid, classroom FROM sections WHERE id=?", (sec["id"],)).fetchone()[:] == (g, "NEW-1")
+    assert conn.execute("SELECT status FROM timetable_state").fetchone()[0] == "built"
+    assert client.post("/students/classes/save", data={"section_id": sec["id"], "grid": "R" * 48}).status_code == 400
+    # add a section, then a duplicate
+    r = client.post("/students/classes/add", data={"sem": 3, "section": "z", "classroom": "AI-399", "grid": "F" * 48},
+                    follow_redirects=True).get_data(as_text=True)
+    assert "Section Z added" in r
+    assert "already in Sem 3" in client.post("/students/classes/add", data={"sem": 3, "section": "Z", "classroom": "X",
+                                             "grid": "F" * 48}, follow_redirects=True).get_data(as_text=True)
+    z = conn.execute("SELECT id FROM sections WHERE section='Z'").fetchone()[0]
+    client.post("/students/classes/remove", data={"section_id": z})
+    assert conn.execute("SELECT 1 FROM sections WHERE id=?", (z,)).fetchone() is None
+    # a section with students needs DELETE
+    r = client.post("/students/classes/remove", data={"section_id": sec["id"]}, follow_redirects=True).get_data(as_text=True)
+    assert "Type DELETE" in r
+    assert conn.execute("SELECT 1 FROM sections WHERE id=?", (sec["id"],)).fetchone() is not None
+    client.post("/students/classes/remove", data={"section_id": sec["id"], "confirm": "DELETE"})
+    assert conn.execute("SELECT 1 FROM sections WHERE id=?", (sec["id"],)).fetchone() is None
+    assert conn.execute("SELECT COUNT(*) FROM students WHERE sem=3 AND section=?", (sec["section"],)).fetchone()[0] > 0
+    # the upload card warns that a re-upload replaces hand edits
+    with open(os.path.join(SAMPLE, "class_timetable.xlsx"), "rb") as fh:
+        client.post("/uploads/classes", data={"file": (fh, "c.xlsx")}, content_type="multipart/form-data")
+    assert "including anything added or changed by hand" in client.get("/uploads").get_data(as_text=True)
+    conn.close()
+
+
+def test_add_class_in_empty_box(client):
+    from rise import scheduler
+    setup_full(client)
+    client.post("/timetable/make")
+    conn = db(client)
+    page = client.get("/timetable?sem=3").get_data(as_text=True)
+    assert "data-add-slot" in page and 'id="add-class-form"' in page
+    sub = conn.execute("SELECT s.* FROM subjects s JOIN remedial r ON r.subject_id=s.id WHERE s.sem=3 LIMIT 1").fetchone()
+    fac = conn.execute("SELECT * FROM faculty WHERE sem=3 AND lower(subject)=lower(?)", (sub["name"],)).fetchone()
+    secs = {r[0] for r in conn.execute("SELECT DISTINCT st.section FROM remedial r JOIN students st ON st.id=r.student_id "
+                                       "WHERE r.subject_id=?", (sub["id"],))}
+    sec_grids = {r["section"]: r["grid"] for r in conn.execute("SELECT * FROM sections WHERE sem=3")}
+    engaged = scheduler.teacher_engaged(conn, [1, 3, 5, 7]).get(fac["teacher"].lower(), set())
+    busy = {se["slot"] for se in scheduler.sessions(conn) if se["teacher"].lower() == fac["teacher"].lower()
+            or set(se["students"]) & {r[0] for r in conn.execute("SELECT student_id FROM remedial WHERE subject_id=?", (sub["id"],))}}
+    rooms_used = {}
+    for se in scheduler.sessions(conn):
+        rooms_used.setdefault(se["slot"], set()).add(se["room"].lower())
+    good = next(i for i in range(48) if fac["grid"][i] == "R" and i not in engaged and i not in busy
+                and all(sec_grids[x][i] == "F" for x in secs))
+    bad = next(i for i in range(48) if fac["grid"][i] != "R")
+    room = "HAND-ROOM"
+    # live check: a good slot is all green, a bad one says why
+    items = client.post("/timetable/add_check", data={"subject_id": sub["id"], "teacher": fac["teacher"],
+                                                      "day": good // 8, "period": good % 8, "room": room}).get_json()["items"]
+    assert items and all(i["ok"] for i in items), items
+    items = client.post("/timetable/add_check", data={"subject_id": sub["id"], "teacher": fac["teacher"],
+                                                      "day": bad // 8, "period": bad % 8, "room": room}).get_json()["items"]
+    assert items[0]["text"].startswith("Not an R period") and not items[0]["ok"]
+    n0 = len(scheduler.sessions(conn))
+    r = client.post("/timetable/add", data={"subject_id": sub["id"], "teacher": fac["teacher"], "day": good // 8,
+                                            "period": good % 8, "room": room, "sem": 3}, follow_redirects=True).get_data(as_text=True)
+    assert "No clash" in r
+    added = [se for se in scheduler.sessions(conn) if se["room"] == room]
+    assert len(scheduler.sessions(conn)) == n0 + 1 and len(added) == 1 and not scheduler.clashes(conn).get(added[0]["id"])
+    # room now taken at that time
+    items = client.post("/timetable/add_check", data={"subject_id": sub["id"], "teacher": fac["teacher"],
+                                                      "day": good // 8, "period": good % 8, "room": room}).get_json()["items"]
+    assert any("is taken by" in i["text"] and not i["ok"] for i in items)
+    # add anyway at a bad slot: red, and Submit for check fails
+    r = client.post("/timetable/add", data={"subject_id": sub["id"], "teacher": fac["teacher"], "day": bad // 8,
+                                            "period": bad % 8, "room": "R2", "sem": 3}, follow_redirects=True).get_data(as_text=True)
+    assert "It shows red" in r
+    red = [se for se in scheduler.sessions(conn) if se["room"] == "R2"][0]
+    assert scheduler.clashes(conn).get(red["id"])
+    ok, _ = scheduler.run_check(conn, [1, 3, 5])
+    assert not ok
+    # delete it again
+    r = client.post("/timetable/delete", data={"session_id": red["id"], "sem": 3}, follow_redirects=True).get_data(as_text=True)
+    assert "deleted" in r
+    assert not [se for se in scheduler.sessions(conn) if se["room"] == "R2"]
+    # another branch's subject can't be added from this branch
+    client.post("/branch", data={"branch": "CSE (Cyber Security)"})
+    r = client.post("/timetable/add", data={"subject_id": sub["id"], "teacher": fac["teacher"], "day": 0, "period": 0,
+                                            "room": "X", "sem": 3}, follow_redirects=True).get_data(as_text=True)
+    assert "Pick the subject" in r
+    conn.close()

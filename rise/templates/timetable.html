@@ -46,7 +46,7 @@
             {% if s.combined %}<span class="tag-combined">Combined</span>{% endif %}<b>{{ s.group_label }}</b>{{ s.teacher }}<br>{{ s.room }} · {{ s.students|length }} st · Sec {{ s.sections|join(', ') }}{% if s.combined %}<br><span class="muted">+ other branch</span>{% endif %}
             {% if probs %}<div class="clash-text">Clash: {{ probs[0] }}</div>{% endif %}
           </button>
-        {% else %}<div class="slot-empty"></div>{% endfor %}
+        {% else %}<button type="button" class="slot-empty slot-add" data-add-slot data-day="{{ d }}" data-period="{{ p }}" data-label="{{ config.DAY_SHORT[d] }} {{ config.PERIODS[p][0] }} ({{ config.PERIODS[p][1] }})" aria-label="Add class on {{ config.DAY_SHORT[d] }} {{ config.PERIODS[p][0] }}"><span>+ Add class</span></button>{% endfor %}
         </td>
       {% endfor %}</tr>
     {% endfor %}
@@ -155,9 +155,31 @@
       <label class="field">Period<select class="select" name="period">{% for p in config.PERIODS %}<option value="{{ loop.index0 }}">{{ p[0] }} · {{ p[1] }}</option>{% endfor %}</select></label>
     </div>
     <label class="field">Room<input class="input" name="room" list="rooms"></label>
-    <div class="actions end"><button type="button" class="btn btn-second" data-close>Cancel</button><button class="btn btn-blue" type="submit">Save change</button></div>
+    <div class="actions" style="justify-content:space-between">
+      <button class="btn btn-danger btn-small" type="submit" formaction="{{ url_for('rise.timetable_delete') }}">Delete class</button>
+      <div class="actions"><button type="button" class="btn btn-second" data-close>Cancel</button><button class="btn btn-blue" type="submit">Save change</button></div>
+    </div>
   </form>
 </dialog>
+
+<dialog id="dlg-add" aria-labelledby="add-title">
+  <form method="post" action="{{ url_for('rise.timetable_add') }}" class="stack" id="add-class-form" data-check-url="{{ url_for('rise.timetable_add_check') }}">
+    <h2 id="add-title">Add class · <span data-text="slot"></span></h2>
+    <input type="hidden" name="day"><input type="hidden" name="period"><input type="hidden" name="sem" value="{{ sem }}">
+    {% if add_subjects %}
+    <label class="field">Subject (remedial list)<select class="select" name="subject_id">{% for a in add_subjects %}<option value="{{ a.id }}">{{ a.label }}</option>{% endfor %}</select></label>
+    <label class="field">Teacher<select class="select" name="teacher">{% for t in all_teachers %}<option value="{{ t }}">{{ t }}</option>{% endfor %}</select></label>
+    <label class="field">Room<input class="input" name="room" list="rooms" autocomplete="off" placeholder="Empty: the first section's classroom"></label>
+    <ul class="check-list" data-add-checks aria-live="polite"></ul>
+    <p class="muted" data-add-note hidden>You can still add it: it shows red in the grid and Submit for check will not pass until it is fixed.</p>
+    <div class="actions end"><button type="button" class="btn btn-second" data-close>Cancel</button><button class="btn btn-yellow press" type="submit" data-add-anyway>Add class</button></div>
+    {% else %}
+    <p class="muted">Sem {{ sem }} of {{ branch }} has no remedial list yet, so there is nothing to add.</p>
+    <div class="actions end"><button type="button" class="btn btn-second" data-close>Close</button></div>
+    {% endif %}
+  </form>
+</dialog>
+<script type="application/json" id="add-teachers">{{ add_teachers|tojson }}</script>
 <dialog id="dlg-place" aria-labelledby="place-title">
   <form method="post" action="{{ url_for('rise.timetable_place') }}" class="stack">
     <h2 id="place-title">Pick a slot</h2>

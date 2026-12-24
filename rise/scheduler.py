@@ -572,3 +572,93 @@ def teacher_weeks(conn, sems):
                     "teaches": sorted(f"{short_branch(b)} Sem {s} {sub}" for b, s, sub in what),
                     "classes": classes, "clashes": bad})
     return out
+
+
+# ------------------------------------------------------------------ classes added by hand
+
+def default_room(conn, branch, sem, subject_id):
+    """With no room typed: the classroom of the first section on the list (like Make timetable)."""
+    for sec in sorted({x["section"] for x in confirmed_students(conn, subject_id)}):
+        r = conn.execute("SELECT classroom FROM sections WHERE branch=? AND sem=? AND section=?", (branch, sem, sec)).fetchone()
+        if r:
+            return r["classroom"]
+    return "Room to be fixed"
+
+
+def slot_problems(conn, branch, sem, subject_id, teacher, day, period, room, ignore_id=None):
+    """Live check for 'Add class here': [(ok, text)] for one subject, teacher, period and room."""
+    slot = config.slot_index(day, period)
+    studs = confirmed_students(conn, subject_id)
+    ids = {x["id"] for x in studs}
+    secs = sorted({x["section"] for x in studs})
+    room = room or default_room(conn, branch, sem, subject_id)
+    out = []
+    grids = [r["grid"] for r in conn.execute(
+        "SELECT grid FROM faculty WHERE lower(trim(teacher))=lower(trim(?)) AND sem=?", (teacher, sem))]
+    engaged = slot in teacher_engaged(conn, [sem] + [x for x in range(1, 9) if x != sem]).get(teacher.strip().lower(), ())
+    if not any(g[slot] == "R" for g in grids):
+        marked = sorted({g[slot] for g in grids}) or ["not in the faculty file"]
+        out.append((False, f"Not an R period for {teacher} (marked {'/'.join(marked)})"))
+    elif engaged:
+        out.append((False, f"{teacher} has E (engaged) then in another faculty file"))
+    else:
+        out.append((True, f"R period for {teacher}"))
+    busy = []
+    for sec in secs:
+        r = conn.execute("SELECT grid FROM sections WHERE branch=? AND sem=? AND section=?", (branch, sem, sec)).fetchone()
+        if r is None or r["grid"][slot] != "F":
+            busy.append(sec)
+    out.append((not busy, f"Section {', '.join(busy)} {'has' if len(busy) == 1 else 'have'} a regular class then"
+                if busy else f"Section{'s' if len(secs) != 1 else ''} {', '.join(secs) or '—'} free then"))
+    others = [x for x in sessions(conn) if x["slot"] == slot and x["id"] != ignore_id]
+    t_bad = [x for x in others if x["teacher"].strip().lower() == teacher.strip().lower()]
+    out.append((not t_bad, f"{teacher} already has {t_bad[0]['group_label']} then" if t_bad
+                else f"{teacher} has no other remedial class then"))
+    r_bad = [x for x in others if x["room"].strip().lower() == room.strip().lower()]
+    out.append((not r_bad, f"Room {room} is taken by {r_bad[0]['group_label']}" if r_bad else f"Room {room} is free"))
+    s_bad = [x for x in others if ids & set(x["students"])]
+    out.append((not s_bad, f"{len(ids & set(s_bad[0]['students']))} student(s) also in {s_bad[0]['group_label']} then"
+                if s_bad else "No student has another remedial class then"))
+    return out
+
+
+def add_class(conn, branch, sem, subject_id, teacher, day, period, room):
+    """Add a class by hand for a subject's whole remedial list."""
+    sub = conn.execute("SELECT * FROM subjects WHERE id=? AND branch=? AND sem=?", (subject_id, branch, sem)).fetchone()
+    if sub is None:
+        return False
+    studs = confirmed_students(conn, subject_id)
+    n = conn.execute("SELECT COUNT(*) FROM sessions WHERE group_key LIKE ?", (f"M:{subject_id}:%",)).fetchone()[0]
+    conn.execute("INSERT INTO sessions(branch, sem, subject_id, group_key, group_label, teacher, students, sections, "
+                 "day, period, room, combo) VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL)",
+                 (branch, sem, subject_id, f"M:{subject_id}:{n + 1}", sub["name"], teacher,
+                  json.dumps([x["id"] for x in studs]), json.dumps(sorted({x["section"] for x in studs})),
+                  day, period, room or default_room(conn, branch, sem, subject_id)))
+    st = state(conn)
+    if st["status"] != "none":
+        # a hand-added class covers one "couldn't place" session of that subject
+        for i, u in enumerate(st["unplaced"]):
+            if subject_id in u["subject_ids"] and not u.get("combined"):
+                st["unplaced"].pop(i)
+                break
+        _save_lists(conn, st["unplaced"], st["direct"])
+    else:
+        conn.execute("INSERT INTO timetable_state(branch, status, built_at) VALUES (?, 'built', ?)",
+                     (KEY, dt.datetime.now().isoformat(timespec="seconds")))
+    conn.commit()
+    mark_edited(conn)
+    return True
+
+
+def delete_class(conn, session_id):
+    """Delete a class (both branches of a combined class)."""
+    row = conn.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
+    if row is None:
+        return None
+    if row["combo"]:
+        conn.execute("DELETE FROM sessions WHERE combo=? AND day=? AND period=?", (row["combo"], row["day"], row["period"]))
+    else:
+        conn.execute("DELETE FROM sessions WHERE id=?", (session_id,))
+    conn.commit()
+    mark_edited(conn)
+    return row

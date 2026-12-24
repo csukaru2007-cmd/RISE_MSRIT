@@ -1,9 +1,21 @@
 {% extends "base.html" %}
 {% block body %}
 <nav class="tabs" role="tablist" aria-label="View">
-  <a role="tab" href="{{ url_for('rise.students', sem=sem, tab='remedial') }}" aria-selected="{{ 'true' if tab != 'faculty' else 'false' }}">Remedial students</a>
-  <a role="tab" href="{{ url_for('rise.students', sem=sem, tab='faculty') }}" aria-selected="{{ 'true' if tab == 'faculty' else 'false' }}">Faculty preview</a>
+  <a role="tab" href="{{ url_for('rise.students', sem=sem, tab='remedial') }}" aria-selected="{{ 'true' if tab not in ('faculty', 'classes') else 'false' }}">Remedial students</a>
+  <a role="tab" href="{{ url_for('rise.students', sem=sem, tab='faculty') }}" aria-selected="{{ 'true' if tab == 'faculty' else 'false' }}">Faculty</a>
+  <a role="tab" href="{{ url_for('rise.students', sem=sem, tab='classes') }}" aria-selected="{{ 'true' if tab == 'classes' else 'false' }}">Class timetable</a>
 </nav>
+
+{% macro week(grid, labels=true) %}
+<div class="table-wrap"><table class="t" style="width:auto">
+  <thead><tr><th></th>{% for p in config.PERIODS %}<th style="text-align:center">{{ p[0] }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for d in range(6) %}<tr><th style="padding:4px 10px">{{ config.DAY_SHORT[d] }}</th>
+    {% for p in range(8) %}{% set v = grid[d*8+p] %}<td style="padding:3px"><button type="button" class="fac-cell v{{ v }}" data-i="{{ d*8+p }}" aria-label="{{ config.DAY_SHORT[d] }} {{ config.PERIODS[p][0] }}: {{ v }}">{{ v }}</button></td>{% endfor %}
+  </tr>{% endfor %}
+  </tbody>
+</table></div>
+{% endmacro %}
 
 {% if sem is none %}
 <div class="empty">No students yet for this term. Upload the student marks file first. <a href="{{ url_for('rise.uploads') }}">Go to Uploads</a></div>
@@ -15,8 +27,9 @@
     <span class="pill"><span class="dot" style="background:#d64545"></span>E engaged</span>
     <span class="pill"><span class="dot" style="background:#b9d2ff"></span>F free</span>
     <span class="pill"><span class="dot" style="background:#22a05a"></span>R free for remedial</span>
+    <button type="button" class="btn btn-yellow press" style="margin-left:auto" data-open="dlg-add-teacher">+ Add teacher</button>
   </form>
-  {% if not faculty %}<div class="empty">No faculty file for Sem {{ sem }} yet.</div>{% endif %}
+  {% if not faculty %}<div class="empty">No teachers for Sem {{ sem }} yet. Upload the faculty file, or press + Add teacher.</div>{% endif %}
   {% if faculty %}<p class="muted">Tap a period to change it: E → F → R → E. Then press Save changes for that teacher.</p>{% endif %}
   {% for f in faculty %}
   <form method="post" action="{{ url_for('rise.faculty_save') }}" class="stack fac-form" id="fac-{{ f.id }}" style="gap:6px" data-fac>
@@ -24,23 +37,113 @@
     <input type="hidden" name="grid" value="{{ f.grid }}" data-fac-grid>
     <div class="actions" style="justify-content:space-between">
       <div><b>{{ f.teacher }}</b> <span class="muted">· {{ f.subject }} · <span data-fac-r>{{ f.grid.count('R') }}</span> R periods</span></div>
+      <div class="row-tools">
+        <button type="button" class="btn btn-second btn-small" data-open="dlg-edit-teacher" data-fillfaculty_id="{{ f.id }}" data-fillteacher="{{ f.teacher }}" data-fillsubject="{{ f.subject }}">Edit</button>
+        <button type="button" class="btn btn-danger btn-small" data-open="dlg-remove-teacher" data-fillfaculty_id="{{ f.id }}" data-fillwho="{{ f.teacher }} · {{ f.subject }}">Remove</button>
+      </div>
       <div class="actions fac-save" hidden>
         {% if fac_others[f.id] %}<label class="muted" style="display:flex;gap:6px;align-items:center"><input type="checkbox" class="check" name="all_rows" value="1" checked> Also change E / F in this teacher's other rows ({{ fac_others[f.id]|join('; ') }})</label>{% endif %}
         <button type="button" class="btn btn-second btn-small" data-fac-undo>Undo</button>
         <button class="btn btn-yellow btn-small press" type="submit">Save changes</button>
       </div>
     </div>
-    <div class="table-wrap"><table class="t" style="width:auto">
-      <thead><tr><th></th>{% for p in config.PERIODS %}<th style="text-align:center">{{ p[0] }}</th>{% endfor %}</tr></thead>
-      <tbody>
-      {% for d in range(6) %}<tr><th style="padding:4px 10px">{{ config.DAY_SHORT[d] }}</th>
-        {% for p in range(8) %}{% set v = f.grid[d*8+p] %}<td style="padding:3px"><button type="button" class="fac-cell v{{ v }}" data-i="{{ d*8+p }}" aria-label="{{ config.DAY_SHORT[d] }} {{ config.PERIODS[p][0] }}: {{ v }}">{{ v }}</button></td>{% endfor %}
-      </tr>{% endfor %}
-      </tbody>
-    </table></div>
+    {{ week(f.grid) }}
   </form>
   {% endfor %}
 </section>
+
+<dialog id="dlg-add-teacher" aria-labelledby="addt-title" style="max-width:720px">
+  <form method="post" action="{{ url_for('rise.faculty_add') }}" class="stack" id="add-teacher-form" data-week>
+    <h2 id="addt-title">Add teacher · Sem {{ sem }}</h2>
+    <input type="hidden" name="sem" value="{{ sem }}">
+    <input type="hidden" name="grid" value="{{ 'F' * 48 }}" data-fac-grid>
+    <div class="actions" style="align-items:flex-end">
+      <label class="field" style="flex:1">Teacher name<input class="input" name="teacher" list="teacher-names" autocomplete="off" required></label>
+      <label class="field" style="flex:1">Subject<input class="input" name="subject" list="subject-names" autocomplete="off" required></label>
+    </div>
+    <p class="info-box" data-known hidden></p>
+    <p class="muted">Tap a period: E → F → R. R periods are where remedial classes can go.</p>
+    {{ week('F' * 48) }}
+    <div class="actions end"><button type="button" class="btn btn-second" data-close>Cancel</button><button class="btn btn-yellow press" type="submit">Add teacher</button></div>
+  </form>
+</dialog>
+<dialog id="dlg-edit-teacher" aria-labelledby="edt-title">
+  <form method="post" action="{{ url_for('rise.faculty_edit') }}" class="stack">
+    <h2 id="edt-title">Edit teacher</h2>
+    <input type="hidden" name="faculty_id">
+    <label class="field">Teacher name<input class="input" name="teacher" list="teacher-names" autocomplete="off" required></label>
+    <label class="field">Subject<input class="input" name="subject" list="subject-names" autocomplete="off" required></label>
+    <p class="muted">To change the week, tap the periods in the list and press Save changes.</p>
+    <div class="actions end"><button type="button" class="btn btn-second" data-close>Cancel</button><button class="btn btn-blue" type="submit">Save</button></div>
+  </form>
+</dialog>
+<dialog id="dlg-remove-teacher" aria-labelledby="rmt-title">
+  <form method="post" action="{{ url_for('rise.faculty_remove') }}" class="stack">
+    <h2 id="rmt-title">Remove teacher?</h2>
+    <input type="hidden" name="faculty_id">
+    <p><b data-text="who"></b> is taken out of Sem {{ sem }}. Their other subjects stay.</p>
+    <div class="actions end"><button type="button" class="btn btn-second" data-close>Cancel</button><button class="btn btn-danger" type="submit">Remove</button></div>
+  </form>
+</dialog>
+<datalist id="teacher-names">{% for k, t in known_teachers.items() %}<option value="{{ t.name }}">{% endfor %}</datalist>
+<datalist id="subject-names">{% for x in subjects %}<option value="{{ x.name }}">{% endfor %}</datalist>
+<script type="application/json" id="known-teachers">{{ known_teachers|tojson }}</script>
+
+{% elif tab == 'classes' %}
+<section class="card">
+  <form class="filters" method="get">
+    <input type="hidden" name="tab" value="classes">
+    <label class="field">Semester<select class="select" name="sem" data-autosubmit>{% for s in sems %}<option value="{{ s }}" {% if s == sem %}selected{% endif %}>Sem {{ s }}</option>{% endfor %}</select></label>
+    <span class="pill"><span class="dot" style="background:#d64545"></span>E has a class</span>
+    <span class="pill"><span class="dot" style="background:#b9d2ff"></span>F free</span>
+    <button type="button" class="btn btn-yellow press" style="margin-left:auto" data-open="dlg-add-section">+ Add section</button>
+  </form>
+  {% if not sections %}<div class="empty">No class timetable for Sem {{ sem }} yet. Upload the class timetable file, or press + Add section.</div>
+  {% else %}<p class="muted">Tap a period to switch E ↔ F (for a sudden class change), then press Save changes for that section.</p>{% endif %}
+  {% for c in sections %}
+  <form method="post" action="{{ url_for('rise.classes_save') }}" class="stack fac-form" id="sec-{{ c.id }}" style="gap:6px" data-fac data-cycle="EF">
+    <input type="hidden" name="section_id" value="{{ c.id }}">
+    <input type="hidden" name="grid" value="{{ c.grid }}" data-fac-grid>
+    <div class="sec-head">
+      <div class="actions"><b>Section {{ c.section }}</b>
+        <label class="muted" style="display:flex;gap:8px;align-items:center">Classroom <input class="input" name="classroom" value="{{ c.classroom }}" aria-label="Section {{ c.section }} classroom"></label>
+        <span class="muted">{{ n_st.get(c.section, 0) }} students</span></div>
+      <div class="actions">
+        <div class="actions fac-save" hidden>
+          <button type="button" class="btn btn-second btn-small" data-fac-undo>Undo</button>
+          <button class="btn btn-yellow btn-small press" type="submit">Save changes</button>
+        </div>
+        <button type="button" class="btn btn-danger btn-small" data-open="dlg-remove-section" data-fillsection_id="{{ c.id }}" data-fillwho="Section {{ c.section }}" data-fillcount="{{ n_st.get(c.section, 0) }}">Remove section</button>
+      </div>
+    </div>
+    {{ week(c.grid) }}
+  </form>
+  {% endfor %}
+</section>
+
+<dialog id="dlg-add-section" aria-labelledby="adds-title" style="max-width:720px">
+  <form method="post" action="{{ url_for('rise.classes_add') }}" class="stack" data-week data-cycle="EF">
+    <h2 id="adds-title">Add section · Sem {{ sem }}</h2>
+    <input type="hidden" name="sem" value="{{ sem }}">
+    <input type="hidden" name="grid" value="{{ 'F' * 48 }}" data-fac-grid>
+    <div class="actions">
+      <label class="field" style="flex:1">Section<input class="input" name="section" maxlength="5" required placeholder="E"></label>
+      <label class="field" style="flex:1">Classroom<input class="input" name="classroom" required placeholder="AI-305"></label>
+    </div>
+    <p class="muted">Tap the periods when the section has a class: F → E.</p>
+    {{ week('F' * 48) }}
+    <div class="actions end"><button type="button" class="btn btn-second" data-close>Cancel</button><button class="btn btn-yellow press" type="submit">Add section</button></div>
+  </form>
+</dialog>
+<dialog id="dlg-remove-section" aria-labelledby="rms-title">
+  <form method="post" action="{{ url_for('rise.classes_remove') }}" class="stack">
+    <h2 id="rms-title">Remove section?</h2>
+    <input type="hidden" name="section_id">
+    <p><b data-text="who"></b> is taken out of the class timetable. It has <b data-text="count"></b> students: they stay in the student list.</p>
+    <label class="field">If it has students, type DELETE to confirm<input class="input" name="confirm" autocomplete="off"></label>
+    <div class="actions end"><button type="button" class="btn btn-second" data-close>Cancel</button><button class="btn btn-danger" type="submit">Remove section</button></div>
+  </form>
+</dialog>
 {% else %}
 <section class="card" aria-label="Students" data-pick-scope>
   <form class="filters" method="get">

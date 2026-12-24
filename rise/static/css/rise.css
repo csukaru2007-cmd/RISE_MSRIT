@@ -241,3 +241,14 @@ dialog.wide { max-width: 860px; }
 .pill[hidden] { display: none; }
 .banner-btn { border: 2px solid var(--navy); border-radius: 10px; padding: 2px 10px; font-size: 13px; color: var(--navy); text-decoration: none; }
 .banner-btn:hover { background: rgba(255,255,255,.4); color: var(--navy); }
+/* Add by hand: empty timetable boxes, week grids in dialogs */
+.slot-add { display: flex; width: 100%; align-items: center; justify-content: center; border: 2px dashed transparent; cursor: pointer; font: 800 12px "Nunito", sans-serif; color: var(--blue); }
+.slot-add span { opacity: 0; transition: opacity .12s; }
+.slot-add:hover, .slot-add:focus-visible { border-color: #8fb4ff; background: var(--soft); }
+.slot-add:hover span, .slot-add:focus-visible span { opacity: 1; }
+@media (hover: none) { .slot-add span { opacity: .55; } }
+.info-box { background: var(--soft); border: 2px solid #b9d2ff; border-radius: 14px; padding: 10px 14px; font-weight: 600; }
+.info-box[hidden], [data-add-note][hidden] { display: none; }
+.sec-head { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; justify-content: space-between; }
+.sec-head .input { width: 120px; }
+.fac-form .row-tools { display: flex; gap: 8px; }
