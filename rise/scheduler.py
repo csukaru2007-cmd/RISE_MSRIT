@@ -23,6 +23,7 @@ from . import config
 
 TRIES = 300
 KEY = "ALL"  # one timetable for the whole term, all branches
+NO_ROOM = "Room to be fixed"  # a class with no classroom yet: she types one on the Timetable page
 
 
 # ------------------------------------------------------------------ helpers
@@ -224,7 +225,7 @@ def _pick_room(group, slot, rooms_used):
     for _bs, room, grid in group["all_rooms"]:
         if grid[slot] == "F" and (room.lower(), slot) not in rooms_used:
             return room
-    return "Room to be fixed"
+    return NO_ROOM
 
 
 def _attempt(groups, cands, rng, randomize):
@@ -421,7 +422,7 @@ def clashes(conn, branch=None):
                 if common:
                     out[a["id"]].append(f"{len(common)} student(s) also in {b['group_label']}")
                     out[b["id"]].append(f"{len(common)} student(s) also in {a['group_label']}")
-                if a["room"].lower() == b["room"].lower():
+                if a["room"].lower() == b["room"].lower() and a["room"] != NO_ROOM:
                     out[a["id"]].append(f"{a['room']} is also used by {b['group_label']}")
                     out[b["id"]].append(f"{b['room']} is also used by {a['group_label']}")
     for s in rows:
@@ -433,6 +434,8 @@ def clashes(conn, branch=None):
                 if sec_grid.get((s["branch"], s["sem"], sec), "F" * config.N_SLOTS)[slot] != "F"]
         if busy:
             out[s["id"]].append(f"Section {', '.join(busy)} has a regular class then")
+        if s["room"] == NO_ROOM:
+            out[s["id"]].append("No classroom yet: tap the class and type one")
     return dict(out)
 
 
@@ -444,7 +447,7 @@ def run_check(conn, sems):
     teacher_bad = [p for p in flat if " also has " in p]
     student_bad = [p for p in flat if "student(s) also in" in p]
     slot_bad = [p for p in flat if p.startswith("Not an R period") or "has a regular class" in p]
-    room_bad = [p for p in flat if " is also used by " in p]
+    room_bad = [p for p in flat if " is also used by " in p or p.startswith("No classroom yet")]
     short = [u for u in st["unplaced"] if u["sem"] in sems]
     q = ",".join("?" * len(sems))
     listed = {r["id"]: f"{r['name']} ({r['branch']})" for r in conn.execute(
@@ -464,7 +467,8 @@ def run_check(conn, sems):
         item(not student_bad, "No student is booked twice", f"Students are booked twice ({n(student_bad)})"),
         item(not slot_bad, "Every class is in the teacher's R period, with all its sections free",
              f"{len(slot_bad)} class(es) are outside an R period or clash with a regular class"),
-        item(not room_bad, "No room is used twice at the same time", f"A room is used twice ({n(room_bad)})"),
+        item(not room_bad, "Every class has a classroom, and no room is used twice at the same time",
+             f"{len(room_bad)} classroom problem(s): a room used twice, or a class with no classroom yet"),
         # Optional: the rest of the timetable can be saved; these are handled by hand.
         item(not short, "Every subject has all its sessions",
              f"{len(short)} session(s) couldn't be placed (see Couldn't place). Optional: you can still save, "
@@ -582,15 +586,18 @@ def default_room(conn, branch, sem, subject_id):
         r = conn.execute("SELECT classroom FROM sections WHERE branch=? AND sem=? AND section=?", (branch, sem, sec)).fetchone()
         if r:
             return r["classroom"]
-    return "Room to be fixed"
+    return NO_ROOM
 
 
-def slot_problems(conn, branch, sem, subject_id, teacher, day, period, room, ignore_id=None):
-    """Live check for 'Add class here': [(ok, text)] for one subject, teacher, period and room."""
+def slot_problems(conn, branch, sem, subject_id, teacher, day, period, room, ignore=(), group=None):
+    """Live check for Add class / Move class: [(ok, text)] for one subject, teacher, period and room.
+    group: (student ids, sections) of an existing class (a split group has only part of the list)."""
     slot = config.slot_index(day, period)
-    studs = confirmed_students(conn, subject_id)
-    ids = {x["id"] for x in studs}
-    secs = sorted({x["section"] for x in studs})
+    if group is None:
+        studs = confirmed_students(conn, subject_id)
+        ids, secs = {x["id"] for x in studs}, sorted({x["section"] for x in studs})
+    else:
+        ids, secs = set(group[0]), sorted(group[1])
     room = room or default_room(conn, branch, sem, subject_id)
     out = []
     grids = [r["grid"] for r in conn.execute(
@@ -610,12 +617,17 @@ def slot_problems(conn, branch, sem, subject_id, teacher, day, period, room, ign
             busy.append(sec)
     out.append((not busy, f"Section {', '.join(busy)} {'has' if len(busy) == 1 else 'have'} a regular class then"
                 if busy else f"Section{'s' if len(secs) != 1 else ''} {', '.join(secs) or '—'} free then"))
-    others = [x for x in sessions(conn) if x["slot"] == slot and x["id"] != ignore_id]
+    others = [x for x in sessions(conn) if x["slot"] == slot and x["id"] not in ignore
+              and not (x["combo"] and x["combo"] in ignore)]
     t_bad = [x for x in others if x["teacher"].strip().lower() == teacher.strip().lower()]
     out.append((not t_bad, f"{teacher} already has {t_bad[0]['group_label']} then" if t_bad
                 else f"{teacher} has no other remedial class then"))
     r_bad = [x for x in others if x["room"].strip().lower() == room.strip().lower()]
-    out.append((not r_bad, f"Room {room} is taken by {r_bad[0]['group_label']}" if r_bad else f"Room {room} is free"))
+    if room == NO_ROOM:
+        out.append((False, "No classroom yet: type one"))
+    else:
+        out.append((not r_bad, f"Room {room} is taken by {r_bad[0]['group_label']} ({r_bad[0]['branch']} Sem "
+                    f"{r_bad[0]['sem']})" if r_bad else f"Room {room} is free"))
     s_bad = [x for x in others if ids & set(x["students"])]
     out.append((not s_bad, f"{len(ids & set(s_bad[0]['students']))} student(s) also in {s_bad[0]['group_label']} then"
                 if s_bad else "No student has another remedial class then"))

@@ -379,6 +379,17 @@ def save_marks(conn, branch, data):
     for sem_s, entry in data.get("sems", {}).items():
         sem = int(sem_s)
         subj_ids = {}
+        if entry.get("partial"):
+            # PDF: the subject is matched by NAME (codes differ), ignoring capitals and extra spaces
+            def norm(x):
+                return " ".join(x.lower().split())
+            have = {norm(r["name"]): r["name"] for r in conn.execute(
+                "SELECT name FROM subjects WHERE branch=? AND sem=?", (branch, sem))}
+            rename = {s["name"]: have.get(norm(s["name"]), s["name"]) for s in entry["subjects"]}
+            for s in entry["subjects"]:
+                s["name"] = rename[s["name"]]
+            for st in entry["students"]:
+                st["marks"] = {rename.get(k, k): v for k, v in st["marks"].items()}
         for s in entry["subjects"]:
             if entry.get("partial"):  # PDF: maxes only for a new subject or the CIEs in the file
                 conn.execute("INSERT OR IGNORE INTO subjects(branch, sem, name, is_elective, max1, max2, max3) "

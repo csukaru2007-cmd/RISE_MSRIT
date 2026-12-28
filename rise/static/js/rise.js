@@ -236,6 +236,34 @@
     });
   }
 
+  // Move class / change room: live warnings while she changes the day, period or classroom.
+  var moveF = document.getElementById("move-form");
+  if (moveF) {
+    var mList = moveF.querySelector("[data-move-checks]"), mTimer = null;
+    function moveCheck() {
+      clearTimeout(mTimer);
+      mTimer = setTimeout(function () {
+        fetch(moveF.getAttribute("data-check-url"), { method: "POST", body: new FormData(moveF) })
+          .then(function (r) { return r.json(); })
+          .then(function (res) {
+            mList.innerHTML = "";
+            res.items.forEach(function (it) {
+              var li = document.createElement("li");
+              li.className = it.ok ? "ok" : "bad";
+              li.innerHTML = '<span class="tick" aria-hidden="true">' + (it.ok ? "✓" : "✕") + "</span>";
+              li.appendChild(document.createTextNode(it.text));
+              mList.appendChild(li);
+            });
+          });
+      }, 150);
+    }
+    moveF.addEventListener("input", moveCheck);
+    moveF.addEventListener("change", moveCheck);
+    document.querySelectorAll('[data-open="dlg-move"]').forEach(function (b) {
+      b.addEventListener("click", function () { mList.innerHTML = ""; setTimeout(moveCheck, 0); });
+    });
+  }
+
   // Add class: tap an empty box in the timetable grid; the warnings update while she picks.
   var addC = document.getElementById("add-class-form");
   if (addC) {

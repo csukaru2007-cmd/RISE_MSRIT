@@ -817,3 +817,36 @@ def test_college_pdf_into_empty_app(client):
     assert sub["max1"] == 50 and sub["max2"] == 50
     assert "Data Structures" in client.get("/students?sem=3").get_data(as_text=True)
     conn.close()
+
+
+def test_pdf_subject_matched_by_name_and_rooms_by_hand(client):
+    from rise import scheduler
+    setup_full(client)
+    conn = db(client)
+    conn.execute("UPDATE subjects SET name='DATA  structures' WHERE name='Data Structures' AND sem=3")
+    conn.commit()
+    n_sub = conn.execute("SELECT COUNT(*) FROM subjects").fetchone()[0]
+    upload_pdfs(client, ["CIE_Sem3_SecA_Data_Structures.pdf"])
+    client.post("/uploads/marks/confirm")
+    assert conn.execute("SELECT COUNT(*) FROM subjects").fetchone()[0] == n_sub  # same subject, not a new one
+    client.post("/timetable/make")
+    se = scheduler.sessions(conn)
+    a, b = se[0], next(x for x in se if x["slot"] != se[0]["slot"])
+    # a class with no classroom is red and fails the room check
+    conn.execute("UPDATE sessions SET room=? WHERE id=?", (scheduler.NO_ROOM, a["id"]))
+    conn.commit()
+    assert any("No classroom yet" in p for p in scheduler.clashes(conn)[a["id"]])
+    ok, checks = scheduler.run_check(conn, [1, 3, 5])
+    assert not checks[3]["ok"]
+    # live check in the Move dialog: the other class's room at the other class's time is taken
+    items = client.post("/timetable/move_check", data={"session_id": a["id"], "day": b["day"], "period": b["period"],
+                                                       "room": b["room"]}).get_json()["items"]
+    assert any("is taken by" in i["text"] and not i["ok"] for i in items)
+    items = client.post("/timetable/move_check", data={"session_id": a["id"], "day": a["day"], "period": a["period"],
+                                                       "room": ""}).get_json()["items"]
+    assert any(i["text"].startswith("No classroom yet") for i in items)
+    client.post("/timetable/move", data={"session_id": a["id"], "day": a["day"], "period": a["period"],
+                                         "room": "LAB-9", "sem": a["sem"]})
+    assert conn.execute("SELECT room FROM sessions WHERE id=?", (a["id"],)).fetchone()[0] == "LAB-9"
+    assert not any("No classroom" in p for p in scheduler.clashes(conn).get(a["id"], []))
+    conn.close()

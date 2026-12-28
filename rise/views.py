@@ -780,7 +780,8 @@ def timetable():
                            sem_sessions=[se for se in all_sessions if se["sem"] == sem],
                            n_combined=len({se["combo"] for se in all_sessions if se["combo"]}),
                            other_branches=[x for x in s["branches"] if x != b],
-                           add_subjects=add_subjects, add_teachers=add_teachers, all_teachers=all_teachers)
+                           add_subjects=add_subjects, add_teachers=add_teachers, all_teachers=all_teachers,
+                           no_room=scheduler.NO_ROOM)
 
 
 def _rebuild(overrides=None):
@@ -828,7 +829,7 @@ def timetable_move():
     day, period = int_arg("day", 0), int_arg("period", 0)
     if not (0 <= day < config.N_DAYS and 0 <= period < config.N_PERIODS):
         abort(400)
-    room = (request.form.get("room") or "").strip() or "Room to be fixed"
+    room = " ".join((request.form.get("room") or "").split()) or scheduler.NO_ROOM
     scheduler.move_session(conn, int_arg("session_id"), day, period, room)
     flash("Class moved (a combined class moves in both branches). Press Submit for check again.", "ok")
     return redirect(url_for("rise.timetable", sem=int_arg("sem")))
@@ -838,7 +839,7 @@ def timetable_move():
 def timetable_place():
     conn = db.get_db()
     day, period = int_arg("day", 0), int_arg("period", 0)
-    room = (request.form.get("room") or "").strip() or "Room to be fixed"
+    room = " ".join((request.form.get("room") or "").split()) or scheduler.NO_ROOM
     if scheduler.place_unplaced(conn, int_arg("index", -1), day, period, room):
         flash("Class placed by hand. Red means it clashes; Submit for check shows what is wrong.", "ok")
     return redirect(url_for("rise.timetable", sem=int_arg("sem")))
@@ -862,6 +863,21 @@ def timetable_add_check():
         return {"items": []}
     return {"items": [{"ok": ok, "text": t} for ok, t in
                       scheduler.slot_problems(conn, branch(), sub["sem"], sid, teacher, day, period, room)]}
+
+
+@bp.route("/timetable/move_check", methods=["POST"])
+def timetable_move_check():
+    """Live warnings in the Move class dialog (room, teacher, sections, students) before saving."""
+    conn = db.get_db()
+    day, period = int_arg("day", -1), int_arg("period", -1)
+    row = conn.execute("SELECT * FROM sessions WHERE id=?", (int_arg("session_id"),)).fetchone()
+    if row is None or not (0 <= day < config.N_DAYS and 0 <= period < config.N_PERIODS):
+        return {"items": []}
+    room = " ".join((request.form.get("room") or "").split()) or scheduler.NO_ROOM
+    items = scheduler.slot_problems(conn, row["branch"], row["sem"], row["subject_id"], row["teacher"], day, period,
+                                    room, ignore={row["id"], row["combo"]} - {None},
+                                    group=(json.loads(row["students"]), json.loads(row["sections"])))
+    return {"items": [{"ok": ok, "text": t} for ok, t in items]}
 
 
 @bp.route("/timetable/add", methods=["POST"])

@@ -41,7 +41,7 @@
         {% for s in grid.get((d, p), []) %}
           {% set probs = clash.get(s.id, []) %}
           <button type="button" class="slot press {{ 'clash' if probs }}" data-open="dlg-move"
-            data-fillsession_id="{{ s.id }}" data-fillday="{{ d }}" data-fillperiod="{{ p }}" data-fillroom="{{ s.room }}"
+            data-fillsession_id="{{ s.id }}" data-fillday="{{ d }}" data-fillperiod="{{ p }}" data-fillroom="{{ '' if s.room == no_room else s.room }}"
             data-filllabel="{{ s.group_label }} · {{ s.teacher }}{% if s.combined %} · combined: moves in both branches{% endif %}" data-fillproblems="{{ probs|join('; ') if probs else 'No clash.' }}">
             {% if s.combined %}<span class="tag-combined">Combined</span>{% endif %}<b>{{ s.group_label }}</b>{{ s.teacher }}<br>{{ s.room }} · {{ s.students|length }} st · Sec {{ s.sections|join(', ') }}{% if s.combined %}<br><span class="muted">+ other branch</span>{% endif %}
             {% if probs %}<div class="clash-text">Clash: {{ probs[0] }}</div>{% endif %}
@@ -145,16 +145,16 @@
 </section>
 
 <dialog id="dlg-move" aria-labelledby="move-title">
-  <form method="post" action="{{ url_for('rise.timetable_move') }}" class="stack">
-    <h2 id="move-title">Move class</h2>
+  <form method="post" action="{{ url_for('rise.timetable_move') }}" class="stack" id="move-form" data-check-url="{{ url_for('rise.timetable_move_check') }}">
+    <h2 id="move-title">Move class or change room</h2>
     <p style="font-weight:800" data-text="label"></p>
-    <p class="muted" data-text="problems"></p>
     <input type="hidden" name="session_id"><input type="hidden" name="sem" value="{{ sem }}">
     <div class="actions">
       <label class="field">Day<select class="select" name="day">{% for d in config.DAYS %}<option value="{{ loop.index0 }}">{{ d }}</option>{% endfor %}</select></label>
       <label class="field">Period<select class="select" name="period">{% for p in config.PERIODS %}<option value="{{ loop.index0 }}">{{ p[0] }} · {{ p[1] }}</option>{% endfor %}</select></label>
     </div>
-    <label class="field">Room<input class="input" name="room" list="rooms"></label>
+    <label class="field">Classroom<input class="input" name="room" list="rooms" autocomplete="off" placeholder="Type the classroom, e.g. AI-301"></label>
+    <ul class="check-list" data-move-checks aria-live="polite"></ul>
     <div class="actions" style="justify-content:space-between">
       <button class="btn btn-danger btn-small" type="submit" formaction="{{ url_for('rise.timetable_delete') }}">Delete class</button>
       <div class="actions"><button type="button" class="btn btn-second" data-close>Cancel</button><button class="btn btn-blue" type="submit">Save change</button></div>
