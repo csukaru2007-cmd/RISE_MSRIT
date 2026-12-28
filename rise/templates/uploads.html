@@ -10,10 +10,17 @@
     <form method="post" action="{{ url_for('rise.upload', kind=c.kind) }}" enctype="multipart/form-data">
       <label class="drop">
         <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"></path><path d="M7 9l5-5 5 5"></path><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"></path></svg>
+        {% if c.kind == 'marks' %}
+        <span class="drop-title" style="font-weight:800">Drop the Excel file or the college CIE PDFs here</span>
+        <span class="muted">or click to browse (.xlsx, or many .pdf at once)</span>
+        <input type="file" name="file" accept=".xlsx,.xlsm,.pdf" multiple aria-label="Choose the student marks Excel file or CIE PDFs">
+        {% else %}
         <span class="drop-title" style="font-weight:800">Drop Excel file here</span>
         <span class="muted">or click to browse (.xlsx)</span>
         <input type="file" name="file" accept=".xlsx,.xlsm" aria-label="Choose the {{ c.title|lower }} file">
+        {% endif %}
       </label>
+      {% if c.kind == 'marks' %}<label class="muted" style="display:flex;gap:8px;align-items:center;margin-top:8px">For PDFs: each test (T 1, T 2, T 3) is out of <input class="input" name="test_max" value="30" inputmode="decimal" style="width:80px" aria-label="Each test is out of"></label>{% endif %}
       <noscript><button class="btn btn-blue" type="submit">Check file</button></noscript>
     </form>
     {% if c.pending %}

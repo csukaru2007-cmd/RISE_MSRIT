@@ -380,6 +380,13 @@ def save_marks(conn, branch, data):
         sem = int(sem_s)
         subj_ids = {}
         for s in entry["subjects"]:
+            if entry.get("partial"):  # PDF: maxes only for a new subject or the CIEs in the file
+                conn.execute("INSERT OR IGNORE INTO subjects(branch, sem, name, is_elective, max1, max2, max3) "
+                             "VALUES (?,?,?,0,?,?,?)", (branch, sem, s["name"], *s["max"]))
+                for t in s.get("tests", []):
+                    conn.execute(f"UPDATE subjects SET max{int(t)}=? WHERE branch=? AND sem=? AND name=?",
+                                 (s["max"][int(t) - 1], branch, sem, s["name"]))
+                continue
             conn.execute("INSERT INTO subjects(branch, sem, name, is_elective, max1, max2, max3) "
                          "VALUES (?,?,?,0,?,?,?) ON CONFLICT(branch, sem, name) DO UPDATE SET "
                          "max1=excluded.max1, max2=excluded.max2, max3=excluded.max3",
@@ -410,6 +417,12 @@ def save_marks(conn, branch, data):
 
 
 def _upsert_mark(conn, student_id, subject_id, trio):
+    if "keep" in trio:  # from a PDF: a CIE that is not in the file stays as it is
+        conn.execute("INSERT OR IGNORE INTO marks(student_id, subject_id) VALUES (?,?)", (student_id, subject_id))
+        for i, v in enumerate(trio, 1):
+            if v != "keep":
+                conn.execute(f"UPDATE marks SET cie{i}=? WHERE student_id=? AND subject_id=?", (v, student_id, subject_id))
+        return
     conn.execute("INSERT INTO marks(student_id, subject_id, cie1, cie2, cie3) VALUES (?,?,?,?,?) "
                  "ON CONFLICT(student_id, subject_id) DO UPDATE SET cie1=excluded.cie1, "
                  "cie2=excluded.cie2, cie3=excluded.cie3", (student_id, subject_id, *trio))
@@ -439,3 +452,119 @@ def save_classes(conn, branch, data):
         conn.executemany("INSERT INTO sections(branch, sem, section, classroom, grid) VALUES (?,?,?,?,?)",
                          [(branch, sem, r["section"], r["classroom"], r["grid"]) for r in rows])
     conn.commit()
+
+
+# ---------------------------------------------------------------- college CIE PDF
+
+PDF_USN = r"[1-4][A-Z]{2}\d{2}[A-Z]{2,3}\d{3}"
+PDF_ROW = re.compile(rf"^(?P<name>.+?)\s+(?P<usn>{PDF_USN})(?:-[A-Z0-9]+)?\s+(?P<roll>\S+)\s+(?P<rest>.+)$")
+
+
+def _pdf_field(text, label, until=None):
+    m = re.search(rf"{label}\s*:\s*(.+?)\s*(?:{until}\s*:|$)" if until else rf"{label}\s*:\s*(.+)$", text, re.M)
+    return m.group(1).strip() if m else ""
+
+
+def read_cie_pdfs(files, term_sems, term_label, test_max=30.0):
+    """The college 'CIE FINAL REPORT' PDFs: one subject and one section each.
+    files: [(path, filename)]. T 1 / T 2 / T 3 become CIE 1 / 2 / 3; Roll No and Total are ignored.
+    A CIE that is not in the PDF is kept as it is in RISE ('keep')."""
+    try:
+        from pypdf import PdfReader
+    except ImportError:  # pragma: no cover
+        res = Result("marks")
+        res.error("File", "—", "—", "This copy of RISE can't read PDFs.")
+        return res.as_dict()
+    res = Result("marks")
+    sems, seen_files = {}, []
+    for path, fname in files:
+        sheet = fname
+        try:
+            pages = [p.extract_text() or "" for p in PdfReader(path).pages]
+        except Exception:
+            res.error(sheet, "—", "—", "RISE can't open this PDF.")
+            continue
+        head = pages[0] if pages else ""
+        if "CIE" not in head or "USN" not in head:
+            res.error(sheet, "—", "—", "This is not a college CIE report PDF (no CIE / USN table).")
+            continue
+        sem_t = _pdf_field(head, "Semester", "Section")
+        sec_t = _pdf_field(head, "Section")
+        subject = " ".join(_pdf_field(head, "Subject Name", "Subject Code").split())
+        code = _pdf_field(head, "Subject Code")
+        m = re.search(r"(\d)", sem_t)
+        sem = int(m.group(1)) if m else None
+        section = re.sub(r"^(SEC(TION)?)\s*", "", sec_t.upper()).strip()
+        if sem is None or not subject or not section:
+            res.error(sheet, "—", "—", "Couldn't find the Semester, Section or Subject Name at the top.")
+            continue
+        if sem not in term_sems:
+            res.error(sheet, "—", "Semester", f"Sem {sem} is not in the current term ({term_label}).")
+            continue
+        tests = []
+        for page in pages:
+            hm = re.search(r"Student Name\s+USN\s+Roll No\s+(.+)$", page, re.M)
+            if hm:
+                tests = [int(x) for x in re.findall(r"T\s*(\d)", hm.group(1))]
+                has_total = "Total" in hm.group(1)
+                break
+        if not tests or any(t not in (1, 2, 3) for t in tests):
+            res.error(sheet, "—", "—", "Couldn't find the T 1 / T 2 / T 3 columns.")
+            continue
+        entry = sems.setdefault(str(sem), {"students": [], "subjects": [], "partial": True})
+        subj = next((s for s in entry["subjects"] if s["name"] == subject), None)
+        if subj is None:
+            subj = {"name": subject, "max": [test_max] * 3, "elective": False, "tests": []}
+            entry["subjects"].append(subj)
+        subj["tests"] = sorted(set(subj["tests"]) | set(tests))
+        known = {s["usn"]: s for s in entry["students"]}
+        n_rows, line_no = 0, 0
+        for page in pages:
+            for line in page.splitlines():
+                line_no += 1
+                line = line.strip()
+                if not re.search(PDF_USN, line):
+                    continue
+                rm = PDF_ROW.match(line)
+                if not rm:
+                    res.error(sheet, line_no, "Row", f"Couldn't read: {line[:60]}")
+                    continue
+                vals = rm.group("rest").split()
+                if len(vals) != len(tests) + (1 if has_total else 0):
+                    res.error(sheet, line_no, "Marks", f"{rm.group('usn')}: expected {len(tests)} test marks")
+                    continue
+                trio, ok = ["keep", "keep", "keep"], True
+                for t, v in zip(tests, vals):
+                    num, good = _mark(v, test_max, res, sheet, line_no, f"{rm.group('usn')} · T {t}")
+                    ok = ok and good
+                    trio[t - 1] = num
+                if not ok:
+                    continue
+                usn = rm.group("usn")
+                st = known.get(usn)
+                if st is None:
+                    st = {"usn": usn, "name": " ".join(rm.group("name").split()).title(), "section": section, "marks": {}}
+                    entry["students"].append(st)
+                    known[usn] = st
+                st["marks"][subject] = trio
+                n_rows += 1
+        if not n_rows:
+            res.error(sheet, "—", "—", "No student rows found in this PDF.")
+            continue
+        seen_files.append(f"{fname}: Sem {sem} · Section {section} · {subject}"
+                          + (f" ({code})" if code else "") + f" · {n_rows} students · "
+                          + ", ".join(f"T {t} → CIE {t}" for t in tests))
+    for sem in sorted(sems, key=int):
+        e = sems[sem]
+        res.summary.append(f"Sem {sem}: {len(e['students'])} students, {len(e['subjects'])} subject"
+                           f"{'s' if len(e['subjects']) != 1 else ''} (from PDF, each test out of {test_max:g})")
+    for line in seen_files:
+        res.note(line)
+    if sems:
+        res.note("Roll No and Total in the PDF are not used: RISE numbers students itself and uses the CIE rule "
+                 "from Settings. A CIE that is not in the PDF stays as it is in RISE.")
+    sems = {k: v for k, v in sems.items() if v["students"]}
+    if not sems and not res.errors:
+        res.error("File", "—", "—", "No student rows found.")
+    res.data = {"sems": sems}
+    return res.as_dict()

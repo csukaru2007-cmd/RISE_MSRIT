@@ -759,3 +759,61 @@ def test_add_class_in_empty_box(client):
                                             "room": "X", "sem": 3}, follow_redirects=True).get_data(as_text=True)
     assert "Pick the subject" in r
     conn.close()
+
+
+PDFS = os.path.join(ROOT, "sample_data", "college_pdf")
+
+
+def upload_pdfs(c, names, test_max="50"):
+    files = [(open(os.path.join(PDFS, n), "rb"), n) for n in names]
+    r = c.post("/uploads/marks", data={"file": files, "test_max": test_max}, content_type="multipart/form-data")
+    for fh, _ in files:
+        fh.close()
+    assert r.status_code == 302
+    return c.get("/uploads").get_data(as_text=True)
+
+
+def test_college_cie_pdf_upload(client):
+    upload(client, "marks", "student_marks_cie1_cie2.xlsx")
+    conn = db(client)
+    ds = conn.execute("SELECT id FROM subjects WHERE sem=3 AND name='Data Structures'").fetchone()[0]
+    n_students = conn.execute("SELECT COUNT(*) FROM students").fetchone()[0]
+    other_before = conn.execute("SELECT SUM(cie1) FROM marks m JOIN subjects s ON s.id=m.subject_id "
+                                "WHERE s.name<>'Data Structures'").fetchone()[0]
+    page = upload_pdfs(client, ["CIE_Sem3_SecA_Data_Structures.pdf", "CIE_Sem3_SecB_Data_Structures.pdf"])
+    assert "2 PDF files" in page and "Section A · Data Structures (25CI31) · 20 students" in page
+    assert "T 3 → CIE 3" in page and "each test out of 50" in page
+    client.post("/uploads/marks/confirm")
+    # same students (USN without -T), CIE 3 filled for section A only, B keeps its CIE 3, other subjects untouched
+    assert conn.execute("SELECT COUNT(*) FROM students").fetchone()[0] == n_students
+    a = conn.execute("SELECT m.* FROM marks m JOIN students st ON st.id=m.student_id WHERE m.subject_id=? AND st.section='A'",
+                     (ds,)).fetchall()
+    b = conn.execute("SELECT m.* FROM marks m JOIN students st ON st.id=m.student_id WHERE m.subject_id=? AND st.section='B'",
+                     (ds,)).fetchall()
+    assert len(a) == 20 and sum(1 for r in a if r["cie3"] is not None) >= 15
+    assert all(r["cie3"] is None for r in b) and all(r["cie1"] is not None for r in b)
+    assert conn.execute("SELECT SUM(cie1) FROM marks m JOIN subjects s ON s.id=m.subject_id "
+                        "WHERE s.name<>'Data Structures'").fetchone()[0] == other_before
+    assert conn.execute("SELECT name FROM students WHERE usn='1MS25CI001'").fetchone()[0] == "Lakshmi Naik"
+    # tests out of 30: marks above 30 are errors, the rest are kept
+    page = upload_pdfs(client, ["CIE_Sem3_SecA_Data_Structures.pdf"], "30")
+    assert "is more than the max of 30" in page
+    client.post("/uploads/marks/cancel")
+    # PDF in the wrong box, and a file that is not a CIE report
+    with open(os.path.join(PDFS, "CIE_Sem3_SecA_Data_Structures.pdf"), "rb") as fh:
+        r = client.post("/uploads/faculty", data={"file": (fh, "x.pdf")}, content_type="multipart/form-data",
+                        follow_redirects=True).get_data(as_text=True)
+    assert "Only student marks can be read from the college PDF" in r
+    conn.close()
+
+
+def test_college_pdf_into_empty_app(client):
+    page = upload_pdfs(client, ["CIE_Sem3_SecB_Data_Structures.pdf"])
+    assert "Sem 3: 20 students, 1 subject" in page
+    client.post("/uploads/marks/confirm")
+    conn = db(client)
+    assert conn.execute("SELECT COUNT(*) FROM students WHERE sem=3 AND section='B'").fetchone()[0] == 20
+    sub = conn.execute("SELECT * FROM subjects WHERE name='Data Structures'").fetchone()
+    assert sub["max1"] == 50 and sub["max2"] == 50
+    assert "Data Structures" in client.get("/students?sem=3").get_data(as_text=True)
+    conn.close()

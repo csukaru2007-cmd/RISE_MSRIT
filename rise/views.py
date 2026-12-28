@@ -16,7 +16,7 @@ bp = Blueprint("rise", __name__)
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 KINDS = {
     "marks": {"title": "Student marks", "file": "student_marks_template.xlsx",
-              "hint": "USN, name, section and CIE 1 to 3 marks for every subject."},
+              "hint": "USN, name, section and CIE 1 to 3 marks for every subject. Or the college CIE report PDFs (one per subject and section)."},
     "faculty": {"title": "Faculty", "file": "faculty_template.xlsx",
                 "hint": "Each teacher, their subject and their week: E engaged, F free, R free for remedial."},
     "classes": {"title": "Class timetable", "file": "class_timetable_template.xlsx",
@@ -239,10 +239,17 @@ def uploads():
 def upload(kind):
     if kind not in KINDS:
         abort(404)
-    f = request.files.get("file")
-    if not f or not f.filename:
+    files = [x for x in request.files.getlist("file") if x and x.filename]
+    if not files:
         flash("Choose an Excel file first.", "warn")
         return redirect(url_for("rise.uploads"))
+    pdfs = [x for x in files if x.filename.lower().endswith(".pdf")]
+    if pdfs and kind == "marks":
+        return _upload_pdfs(pdfs, [x for x in files if x not in pdfs])
+    f = files[0]
+    if pdfs:
+        flash("Only student marks can be read from the college PDF. Use the Excel template here.", "error")
+        return redirect(url_for("rise.uploads") + f"#card-{kind}")
     if not f.filename.lower().endswith((".xlsx", ".xlsm")):
         flash("RISE reads .xlsx files. Save the file as Excel Workbook (.xlsx) and try again.", "error")
         return redirect(url_for("rise.uploads"))
@@ -269,6 +276,36 @@ def upload(kind):
     with open(pending_path(b, kind), "w", encoding="utf-8") as fh:
         json.dump(res, fh)
     return redirect(url_for("rise.uploads") + f"#card-{kind}")
+
+
+def _upload_pdfs(pdfs, others):
+    """Student marks from the college CIE PDFs (one subject and section each; many at once)."""
+    b = branch()
+    try:
+        test_max = float(request.form.get("test_max") or 30)
+    except ValueError:
+        test_max = 30.0
+    if test_max <= 0:
+        test_max = 30.0
+    tmpdir = tempfile.mkdtemp()
+    try:
+        files = []
+        for i, x in enumerate(pdfs):
+            path = os.path.join(tmpdir, f"{i}.pdf")
+            x.save(path)
+            files.append((path, x.filename))
+        res = excel_import.read_cie_pdfs(files, term_sems(), term_label(), test_max)
+    finally:
+        for name in os.listdir(tmpdir):
+            os.unlink(os.path.join(tmpdir, name))
+        os.rmdir(tmpdir)
+    if others:
+        res["notes"].insert(0, f"{len(others)} non-PDF file(s) left out: upload Excel and PDFs separately.")
+    res["filename"] = pdfs[0].filename if len(pdfs) == 1 else f"{len(pdfs)} PDF files"
+    res["branch"] = b
+    with open(pending_path(b, "marks"), "w", encoding="utf-8") as fh:
+        json.dump(res, fh)
+    return redirect(url_for("rise.uploads") + "#card-marks")
 
 
 @bp.route("/uploads/<kind>/confirm", methods=["POST"])
