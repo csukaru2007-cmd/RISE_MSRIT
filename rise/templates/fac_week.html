@@ -1,0 +1,40 @@
+{% extends "fac_base.html" %}
+{% from "_week.html" import week with context %}
+{% block body %}
+{% if not rows %}
+<div class="empty">Your name is not in this term's faculty list any more. Ask the coordinator.</div>
+{% else %}
+<section class="card fac-card">
+  <div class="card-head"><h2>My week (E / F / R)</h2></div>
+  <p class="muted">For {% for r in rows %}{{ r.branch }} Sem {{ r.sem }} · {{ r.subject }}{% if not loop.last %}; {% endif %}{% endfor %}.</p>
+  {% if clash %}<div class="warnbox"><b>Your week clashes with {{ clash|length }} remedial class{{ 'es' if clash|length != 1 }}:</b> {{ clash|join('; ') }}. The coordinator can see this and will move the class.</div>{% endif %}
+  <form method="post" class="stack" data-fac style="gap:10px">
+    <input type="hidden" name="grid" value="{{ grid }}" data-fac-grid>
+    <p class="muted">Tap a period: E → F → R. Save sends it to the coordinator straight away. R periods are where remedial classes can go.</p>
+    {{ week(grid) }}
+    <div class="actions fac-save" hidden>
+      <button type="button" class="btn btn-second press" data-fac-undo>Undo</button>
+      <button class="btn btn-yellow press" type="submit">Save my week</button>
+    </div>
+  </form>
+</section>
+
+<section class="card fac-card">
+  <h2>Upload my timetable (Excel)</h2>
+  <p class="muted">Same faculty template as always, with only your rows. It replaces your week.</p>
+  <div class="actions">
+    <a class="btn btn-second press" href="{{ url_for('fac.t_week_template') }}">Download my template</a>
+    <form method="post" action="{{ url_for('fac.t_week_upload') }}" enctype="multipart/form-data" class="drop fac-drop">
+      <input type="file" name="file" accept=".xlsx,.xlsm" id="my-xlsx" class="sr-only">
+      <label for="my-xlsx" class="drop-title">Choose or drop Excel file</label>
+    </form>
+  </div>
+</section>
+{% endif %}
+
+<section class="card fac-card">
+  <h2>My PIN</h2>
+  <p class="muted">Change the PIN you sign in with.</p>
+  <a class="btn btn-blue press" href="{{ url_for('fac.t_new_pin') }}" style="align-self:flex-start">Change PIN</a>
+</section>
+{% endblock %}

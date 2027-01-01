@@ -1,5 +1,42 @@
 {% extends "base.html" %}
 {% block body %}
+{% if server %}
+<section class="card" id="notices" aria-label="Notifications">
+  <div class="card-head"><h2>Notifications</h2><span class="pill {{ 'navy' if site.notices }}">{{ site.notices|length }} new</span></div>
+  {% if not site.notices %}<p class="muted">Nothing new from the teachers' site.</p>{% endif %}
+  {% for n in site.notices %}
+  <div class="notice {{ 'clash' if n.data.clash }}">
+    <span>{% if n.kind == 'request' %}<b>Change request</b> · {{ n.teacher }} · {{ n.text }}{% else %}{{ n.text }}{% endif %} <span class="muted">· {{ n.at|nice_time }}</span></span>
+    <span class="actions">
+      {% if n.kind == 'request' %}
+        <form method="post" action="{{ url_for('rise.notice_action', nid=n.id) }}"><button class="btn btn-danger btn-small" name="action" value="reject">Reject</button></form>
+        <form method="post" action="{{ url_for('rise.notice_action', nid=n.id) }}"><button class="btn btn-yellow btn-small press" name="action" value="approve">Approve</button></form>
+      {% else %}
+        {% if n.data.branch %}<a class="btn btn-second btn-small" href="{{ url_for('rise.students', tab='faculty', sem=n.data.sem, branch=n.data.branch) }}">See week</a>{% endif %}
+        {% if n.data.clash %}<a class="btn btn-blue btn-small" href="{{ url_for('rise.timetable') }}">Open timetable</a>{% endif %}
+        <form method="post" action="{{ url_for('rise.notice_action', nid=n.id) }}"><button class="btn btn-second btn-small" name="action" value="seen">OK</button></form>
+      {% endif %}
+    </span>
+  </div>
+  {% endfor %}
+</section>
+
+<section class="card" aria-label="Not marked yet">
+  <div class="card-head"><h2>Not marked yet</h2><span class="pill {{ 'bad' if site.late }}">{{ site.late|length }} class{{ 'es' if site.late|length != 1 }}</span></div>
+  {% if not site.late %}<p class="muted">Every past class is marked.</p>{% else %}
+  <div class="table-wrap"><table class="t">
+    <thead><tr><th>Date</th><th>Period</th><th>Class</th><th>Teacher</th><th></th></tr></thead>
+    <tbody>{% for x in site.late %}<tr {% if loop.index > 8 %}hidden data-more-late{% endif %}>
+      <td>{{ x.date.strftime('%a %d %b') }}</td><td>{{ config.PERIODS[x.session.period][0] }}</td>
+      <td>{{ x.session.group_label }} · {{ x.session.branch }} Sem {{ x.session.sem }}</td><td>{{ x.session.teacher }}</td>
+      <td style="text-align:right"><a class="btn btn-second btn-small" href="{{ url_for('rise.attendance_page', date=x.date.isoformat(), branch=x.session.branch) }}#class-{{ x.session.id }}">Mark it here</a></td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% if site.late|length > 8 %}<button type="button" class="btn btn-second btn-small" style="align-self:flex-start" data-show-more="data-more-late">Show all {{ site.late|length }}</button>{% endif %}
+  {% endif %}
+</section>
+
+{% endif %}
 <section class="card" aria-label="Pick a date" style="flex-direction:row;flex-wrap:wrap;align-items:flex-end;gap:16px">
   <form class="filters" method="get">
     <label class="field">Date<input class="input" type="date" name="date" value="{{ day.isoformat() }}" data-autosubmit></label>
@@ -70,4 +107,25 @@
   {% endif %}
 </section>
 {% endfor %}
+
+{% if server %}
+<section class="card" aria-label="All attendance by date">
+  <div class="card-head"><h2>All attendance by date</h2>
+    <div class="actions">
+      <form method="get" class="filters"><input type="hidden" name="date" value="{{ day.isoformat() }}">
+        <label class="field"><span class="sr-only">Date</span><input class="input" type="date" name="rec_date" value="{{ site.rec_day.isoformat() }}" data-autosubmit></label></form>
+      <a class="btn btn-second press" href="{{ url_for('rise.attendance_all_xlsx') }}">Download all (Excel)</a>
+    </div></div>
+  {% if not site.records %}<p class="muted">No remedial classes on {{ site.rec_day.strftime('%a %d %b') }}.</p>{% else %}
+  <div class="table-wrap"><table class="t">
+    <thead><tr><th>Period</th><th>Class</th><th>Teacher</th><th>Present</th><th>Marked by</th></tr></thead>
+    <tbody>{% for x in site.records %}{% set r = x.row %}<tr>
+      <td>{{ config.PERIODS[x.c.period][0] }}</td><td>{{ x.c.group_label }} · Sem {{ x.c.sem }}</td><td>{{ x.c.teacher }}</td>
+      <td>{% if r and r.status == 'held' %}{{ x.present }} / {{ x.total }}{% elif r %}<span class="pill warn">{{ 'Holiday' if r.status == 'holiday' else 'Not held' }}</span>{% if r.note %} <span class="muted">{{ r.note }}</span>{% endif %}{% else %}<span class="muted">Not marked</span>{% endif %}</td>
+      <td>{% if r %}{{ 'Coordinator' if (r.marked_by or 'Coordinator') == 'Coordinator' else 'Teacher' }}{% if r.marked_at %} · {{ r.marked_at[11:16] }}{% endif %}{% endif %}
+        {% if (x.c.id, site.rec_day.isoformat()) in site.asked %}<span class="pill warn">change asked</span>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>{% endif %}
+</section>
+{% endif %}
 {% endblock %}

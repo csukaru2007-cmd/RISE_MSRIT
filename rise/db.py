@@ -112,6 +112,26 @@ CREATE TABLE IF NOT EXISTS class_days (
     status TEXT NOT NULL,
     PRIMARY KEY (session_id, date)
 );
+CREATE TABLE IF NOT EXISTS teachers (
+    name TEXT PRIMARY KEY COLLATE NOCASE,
+    pin_hash TEXT,
+    added_by_teacher INTEGER NOT NULL DEFAULT 0,
+    added_at TEXT
+);
+CREATE TABLE IF NOT EXISTS notices (
+    id INTEGER PRIMARY KEY,
+    at TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    teacher TEXT NOT NULL,
+    text TEXT NOT NULL,
+    data TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'new'
+);
+CREATE TABLE IF NOT EXISTS signin_locks (
+    who TEXT PRIMARY KEY,
+    fails INTEGER NOT NULL DEFAULT 0,
+    until REAL NOT NULL DEFAULT 0
+);
 """
 
 EXPECTED_TABLES = {"settings", "students", "subjects", "marks", "faculty", "sections",
@@ -153,6 +173,15 @@ def migrate(conn):
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(sessions)")}
     if "combo" not in cols:
         conn.execute("ALTER TABLE sessions ADD COLUMN combo TEXT")
+    # Who marked a class (coordinator or a teacher on the teachers' site), and why it was not held.
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(class_days)")}
+    for col in ("marked_by", "marked_at", "note"):
+        if col not in cols:
+            conn.execute(f"ALTER TABLE class_days ADD COLUMN {col} TEXT")
+    # A faculty row a teacher changed or added on the teachers' site: '', 'changed' or 'added'.
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(faculty)")}
+    if "source" not in cols:
+        conn.execute("ALTER TABLE faculty ADD COLUMN source TEXT NOT NULL DEFAULT ''")
     # Timetables used to be kept per branch; now one timetable covers every branch.
     conn.execute("DELETE FROM timetable_state WHERE branch <> 'ALL'")
     conn.commit()

@@ -1,5 +1,46 @@
 {% extends "base.html" %}
 {% block body %}
+{% if server %}
+<section class="card" id="faculty-site" aria-label="Faculty site">
+  <h2>Faculty site</h2>
+  <div class="actions" style="align-items:flex-end">
+    <label class="field" style="flex:2 1 320px">Link for all teachers<input class="input" id="site-link" value="{{ site.link }}" readonly></label>
+    <button type="button" class="btn btn-second press" data-copy="site-link">Copy link</button>
+    <form method="post" action="{{ url_for('rise.settings_site') }}" class="actions" style="align-items:flex-end;flex:1 1 280px">
+      <input type="hidden" name="what" value="common_pin">
+      <label class="field" style="flex:1">Common PIN (4 to 8 digits)<input class="input" name="common_pin" value="{{ site.common_pin }}" inputmode="numeric" pattern="[0-9]{4,8}" required></label>
+      <button class="btn btn-blue press" type="submit">Save</button>
+    </form>
+  </div>
+  <p class="muted">Send every teacher this one link and the common PIN. They open it on the college network, pick their name, and choose their own PIN the first time. Teachers see only their own classes, never marks.</p>
+  {% if not site.common_pin %}<div class="warnbox">Choose the common PIN first: teachers cannot sign in without it.</div>{% endif %}
+</section>
+
+<section class="card" aria-label="Teachers on the site">
+  <div class="card-head"><h2>Teachers on the site</h2><span class="muted">From the faculty file, plus anyone who added themselves</span></div>
+  {% if not site.teachers %}<p class="muted">No teachers yet: upload the faculty file.</p>{% else %}
+  <div class="table-wrap"><table class="t">
+    <thead><tr><th>Teacher</th><th>PIN</th><th>Where from</th><th></th></tr></thead>
+    <tbody>{% for t in site.teachers %}<tr>
+      <td><b>{{ t.name }}</b></td>
+      <td>{{ 'Own PIN set' if t.own_pin else 'Common PIN (not signed in yet)' }}{% if t.locked %} <span class="pill bad">Locked 15 min</span>{% endif %}</td>
+      <td>{% if t.added %}<span class="tag-teacher">Added by the teacher · {{ t.added|nice_time }}</span>{% else %}From faculty file{% endif %}</td>
+      <td style="text-align:right">{% if t.own_pin or t.locked %}<form method="post" action="{{ url_for('rise.settings_site') }}"><input type="hidden" name="what" value="reset_pin"><input type="hidden" name="name" value="{{ t.name }}"><button class="btn btn-second btn-small press" type="submit">Reset PIN</button></form>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>{% endif %}
+</section>
+
+<section class="card" aria-label="Coordinator password">
+  <h2>Coordinator password</h2>
+  <form method="post" action="{{ url_for('rise.settings_site') }}" class="actions" style="align-items:flex-end">
+    <input type="hidden" name="what" value="password">
+    <label class="field">Current password<input class="input" type="password" name="old" autocomplete="current-password" required></label>
+    <label class="field">New password (8+ characters)<input class="input" type="password" name="new" autocomplete="new-password" minlength="8" required></label>
+    <label class="field">New password again<input class="input" type="password" name="again" autocomplete="new-password" minlength="8" required></label>
+    <button class="btn btn-blue press" type="submit">Change password</button>
+  </form>
+</section>
+{% endif %}
 <section class="card" aria-label="Current term">
   <div class="card-head"><h2>Current term</h2><span class="muted">Odd term shows Sem 1, 3, 5, 7. Even term shows Sem 2, 4, 6, 8.</span></div>
   <form method="post" action="{{ url_for('rise.settings_term') }}" class="seg" role="group" aria-label="Term" style="align-self:flex-start">
@@ -78,6 +119,8 @@
     </form>
   </div>
   {% if not demo %}<p class="muted">Data folder on this computer: <code>{{ data_dir }}</code></p>{% endif %}
+  {% if server %}<p class="muted">Daily backup: every day RISE saves a copy to <code>{{ site.backup_dir }}</code> and keeps the last 30.
+    {% if site.last_backup %}Last one: {{ site.last_backup[0] }} ({{ site.last_backup[1] }}).{% else %}<b>No daily backup yet.</b>{% endif %}</p>{% endif %}
 </section>
 
 <section class="card danger-card" aria-label="Danger zone">

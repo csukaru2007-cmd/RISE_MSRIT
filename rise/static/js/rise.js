@@ -328,4 +328,36 @@
     document.getElementById("confirm-form").addEventListener("change", check);
     document.querySelectorAll("#confirm-form [data-select]").forEach(function (b) { b.addEventListener("click", function () { setTimeout(check, 0); }); });
   }
+
+  // Add yourself (teachers' site): subjects of the picked branch and sem as suggestions.
+  var selfForm = document.getElementById("add-self-form");
+  if (selfForm) {
+    var subj = JSON.parse(document.getElementById("subjects-json").textContent);
+    var list = document.getElementById("subj-list");
+    var fill = function () {
+      var k = selfForm.querySelector("[data-subj-branch]").value + "|" + selfForm.querySelector("[data-subj-sem]").value;
+      list.innerHTML = "";
+      (subj[k] || []).forEach(function (n) { var o = document.createElement("option"); o.value = n; list.appendChild(o); });
+    };
+    selfForm.querySelectorAll("[data-subj-branch], [data-subj-sem]").forEach(function (el) { el.addEventListener("change", fill); });
+    fill();
+  }
+
+  // Copy link (Settings → Faculty site).
+  document.querySelectorAll("[data-copy]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var input = document.getElementById(b.getAttribute("data-copy"));
+      input.select();
+      if (navigator.clipboard) navigator.clipboard.writeText(input.value); else document.execCommand("copy");
+      b.textContent = "Copied";
+    });
+  });
+
+  // "Show all" for long lists.
+  document.querySelectorAll("[data-show-more]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      document.querySelectorAll("[" + b.getAttribute("data-show-more") + "]").forEach(function (r) { r.hidden = false; });
+      b.remove();
+    });
+  });
 })();

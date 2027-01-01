@@ -24,10 +24,13 @@ def create_app():
                 static_folder=os.path.join(base, "static"))
     app.config["SECRET_KEY"] = _secret_key()
     app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024
+    app.config["SESSION_COOKIE_SAMESITE"] = "Lax"  # forms from other websites cannot use the sign-in
     db.init_db()
     app.teardown_appcontext(db.close_db)
 
+    from .faculty_site import bp as fac_bp
     from .views import bp
+    app.register_blueprint(fac_bp)
     app.register_blueprint(bp)
 
     if config.demo_mode():

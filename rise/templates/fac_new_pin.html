@@ -1,0 +1,11 @@
+{% extends "fac_base.html" %}
+{% block body %}
+<section class="card fac-card">
+  <p class="muted">{% if first %}Welcome, {{ me }}. Choose your own PIN now: 4 to 8 digits, not the common PIN. You use it every time from now on.{% else %}Choose a new PIN: 4 to 8 digits.{% endif %}</p>
+  <form method="post" class="stack">
+    <label class="field">New PIN<input class="input pin-input" type="password" name="pin" inputmode="numeric" autocomplete="new-password" required autofocus></label>
+    <label class="field">Type it again<input class="input pin-input" type="password" name="again" inputmode="numeric" autocomplete="new-password" required></label>
+    <button class="btn btn-yellow press big-btn" type="submit">Save my PIN</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,10 @@
+{% macro week(grid) %}
+<div class="table-wrap"><table class="t week-t">
+  <thead><tr><th></th>{% for p in config.PERIODS %}<th style="text-align:center">{{ p[0] }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for d in range(6) %}<tr><th style="padding:4px 8px">{{ config.DAY_SHORT[d] }}</th>
+    {% for p in range(8) %}{% set v = grid[d*8+p] %}<td style="padding:2px"><button type="button" class="fac-cell v{{ v }}" data-i="{{ d*8+p }}" aria-label="{{ config.DAY_SHORT[d] }} {{ config.PERIODS[p][0] }}: {{ v }}">{{ v }}</button></td>{% endfor %}
+  </tr>{% endfor %}
+  </tbody>
+</table></div>
+{% endmacro %}
