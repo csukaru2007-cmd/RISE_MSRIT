@@ -1174,7 +1174,7 @@ def settings_page():
                              "added": rec["added_at"] if rec and rec["added_by_teacher"] else None,
                              "locked": faculty_site.locked(conn, f"t:{name.lower()}")})
         site = {"link": faculty_site.site_link(), "common_pin": faculty_site.common_pin(conn), "teachers": teachers,
-                "backup_dirs": backup_task.folders(), "last_backup": backup_task.last_backup(),
+                "backup_dir": config.backup_dir(), "last_backup": backup_task.last_backup(),
                 "backup_problems": list(backup_task.problems)}
     return render_template("settings.html", title="Settings", warnings=warnings, old_data=old_data,
                            data_dir=config.data_dir(), cut=cut, branch_info=branch_info, site=site)

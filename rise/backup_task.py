@@ -1,9 +1,9 @@
 """Daily backup (server mode only: the lab PC or the online copy).
 
 RISE does not run all day, so there is no fixed backup time: the first time anyone opens RISE on a day,
-it copies everything into one .rise file in each backup folder. RISE_BACKUP_DIR can hold several folders
-separated by ";" (Windows) or ":" (Linux), e.g. one on the PC and one in OneDrive or on a pen drive.
-The last 30 daily files are kept in each. Restore any of them in Settings → Backup.
+it copies everything into one .rise file in the backup folder (RISE_BACKUP_DIR, default <data>/backups).
+The last 30 daily files are kept. Restore any of them in Settings → Backup. Also download a backup
+by hand once a week and keep it off the server.
 """
 import datetime as dt
 import glob
@@ -17,12 +17,8 @@ KEEP = 30
 PREFIX = "RISE_daily_"
 
 
-def folders():
-    return [f for f in config.backup_dir().split(os.pathsep) if f.strip()]
-
-
 def backup_now(folder=None):
-    folder = folder or folders()[0]
+    folder = folder or config.backup_dir()
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f"{PREFIX}{dt.date.today().isoformat()}.rise")
     tmp = path + ".part"
@@ -41,7 +37,7 @@ def backup_now(folder=None):
 
 def last_backup(folder=None):
     """(file name, time) of the newest daily backup, or None."""
-    files = sorted(glob.glob(os.path.join(folder or folders()[0], f"{PREFIX}*.rise")))
+    files = sorted(glob.glob(os.path.join(folder or config.backup_dir(), f"{PREFIX}*.rise")))
     if not files:
         return None
     t = dt.datetime.fromtimestamp(os.path.getmtime(files[-1]))
@@ -50,7 +46,7 @@ def last_backup(folder=None):
 
 _done_for = None
 _lock = threading.Lock()
-problems = []  # folders that failed today (e.g. pen drive not plugged in), shown in Settings
+problems = []  # why today's backup failed, if it did: shown in Settings
 
 
 def daily_if_needed():
@@ -63,9 +59,8 @@ def daily_if_needed():
         if _done_for == today:
             return
         problems.clear()
-        for folder in folders():
-            if os.path.exists(os.path.join(folder, f"{PREFIX}{today.isoformat()}.rise")):
-                continue
+        folder = config.backup_dir()
+        if not os.path.exists(os.path.join(folder, f"{PREFIX}{today.isoformat()}.rise")):
             try:
                 backup_now(folder)
             except (OSError, sqlite3.Error) as exc:

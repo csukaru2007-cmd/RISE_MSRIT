@@ -7,8 +7,6 @@ REM ---------------------------------------------------------------------------
 set RISE_HOME=C:\RISE
 set RISE_DATA_DIR=%RISE_HOME%\data
 REM  Daily backup: saved the first time RISE is opened each day, last 30 kept.
-REM  You can give two folders separated by ; so one copy is OUTSIDE this PC, for example:
-REM  set RISE_BACKUP_DIR=%RISE_HOME%\backups;C:\Users\ADMIN\OneDrive\RISE_backups
 set RISE_BACKUP_DIR=%RISE_HOME%\backups
 set RISE_PORT=8080
 

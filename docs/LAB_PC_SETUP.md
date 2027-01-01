@@ -63,21 +63,13 @@ itself if it ever stops. To undo: `remove_autostart.bat` (as administrator).
 The PC is switched off at night, so teachers can mark attendance only while it is on. Classes they could not
 mark show as **Not marked yet** (red) the next time, for them and for the coordinator.
 
-## 7. Daily backup outside the PC
+## 7. Backups
 
-RISE does not run all day, so there is no fixed backup time: the **first time anyone opens RISE each day** it
-saves `RISE_daily_YYYY-MM-DD.rise` and keeps the last 30. By default it goes to `C:\RISE\backups`, which is lost
-if the PC is formatted. Keep a second copy **outside** the PC: open `start_rise_server.bat` in Notepad and change
-the `RISE_BACKUP_DIR` line to two folders separated by `;`, for example
-
-```
-set RISE_BACKUP_DIR=%RISE_HOME%\backups;C:\Users\ADMIN\OneDrive\RISE_backups
-```
-
-(a OneDrive folder is copied to the cloud; a pen drive such as `E:\RISE_backups` also works). Settings > Backup
-shows the last daily backup and warns if a folder could not be written. Also press **Download backup** once a week
-and keep the file on the coordinator's laptop. **Restore from backup** puts everything back (the lab PC's password
-and common PIN stay).
+1. **Automatic, every day:** the first time anyone opens RISE each day, it saves `RISE_daily_YYYY-MM-DD.rise` in
+   `C:\RISE\backups` and keeps the last 30. Settings > Backup shows the last one.
+2. **Once a week, by hand:** Settings > **Download backup**, and keep the file on the coordinator's laptop or
+   Google Drive. This copy survives even if the lab PC is formatted.
+3. **Restore from backup** puts everything back (the lab PC's password and common PIN stay).
 
 ## 8. Keep the folder private
 

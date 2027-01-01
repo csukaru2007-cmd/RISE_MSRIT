@@ -283,14 +283,12 @@ def test_daily_backup_and_restore_keeps_password(app, tmp_path):
     assert {"coord_pw", "common_pin"} <= keys
 
 
-def test_first_page_of_the_day_makes_the_backup_in_every_folder(app, tmp_path, monkeypatch):
+def test_first_page_of_the_day_makes_the_backup(app, tmp_path, monkeypatch):
     from rise import backup_task
-    monkeypatch.setenv("RISE_BACKUP_DIR", os.pathsep.join([str(tmp_path / "pc"), str(tmp_path / "onedrive")]))
     monkeypatch.setattr(backup_task, "_done_for", None)
     app.test_client().get("/signin")
-    for f in ("pc", "onedrive"):
-        files = os.listdir(tmp_path / f)
-        assert len(files) == 1 and files[0].startswith("RISE_daily_")
+    files = os.listdir(tmp_path / "usb")
+    assert len(files) == 1 and files[0].startswith("RISE_daily_")
 
 
 def test_online_test_copy_reset_only_for_coordinator_and_keeps_password(app, monkeypatch):

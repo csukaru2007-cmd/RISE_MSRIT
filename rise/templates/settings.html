@@ -119,7 +119,7 @@
     </form>
   </div>
   {% if not demo %}<p class="muted">Data folder on this computer: <code>{{ data_dir }}</code></p>{% endif %}
-  {% if server %}<p class="muted">Daily backup: the first time RISE is opened each day, it saves a copy to {% for f in site.backup_dirs %}<code>{{ f }}</code>{% if not loop.last %} and {% endif %}{% endfor %} and keeps the last 30.
+  {% if server %}<p class="muted">Daily backup: the first time RISE is opened each day, it saves a copy to <code>{{ site.backup_dir }}</code> and keeps the last 30.
     {% if site.last_backup %}Last one: {{ site.last_backup[0] }} ({{ site.last_backup[1] }}).{% else %}<b>No daily backup yet.</b>{% endif %}
     Also press <b>Download backup</b> once a week and keep the file on your laptop or Google Drive: then even if this computer is lost, nothing is lost.</p>
   {% for p in site.backup_problems %}<div class="warnbox">Today's backup could not be saved to {{ p }}</div>{% endfor %}{% endif %}

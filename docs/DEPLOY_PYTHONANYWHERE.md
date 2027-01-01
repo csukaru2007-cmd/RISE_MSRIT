@@ -84,8 +84,7 @@ Type the password twice (nothing shows while you type). The same line resets it 
 RISE does not run all day, so there is no fixed backup time. Instead:
 
 1. **Automatic:** the first time anyone opens RISE on a day, it saves `RISE_daily_<date>.rise` (the last 30 are
-   kept). Here they are in `~/rise_online_data/backups` (Files tab). On the lab PC, the folder is set in
-   `start_rise_server.bat`, and it can be two folders at once, e.g. the PC and a OneDrive folder.
+   kept). Here they are in `~/rise_online_data/backups` (Files tab); on the lab PC in `C:\RISE\backups`.
 2. **Once a week, by hand:** Settings → **Download backup**, and keep the file on the coordinator's laptop or
    Google Drive. Then even if the server is lost, nothing is lost.
 3. **Restore:** Settings → **Restore from backup** with any of these files. The password and common PIN stay.
