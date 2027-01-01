@@ -250,8 +250,9 @@ def test_add_yourself(app):
                                          "subject": "Data Structures", "grid": "R" + "F" * 47, "pin": "0000"},
                   follow_redirects=True).get_data(as_text=True)
     assert "not the common PIN" in page
-    r = t.post("/add-yourself", data={"name": "Dr. New Person", "branch": "CSE (AI & ML)", "sem": "3",
-                                      "subject": "Data Structures", "grid": "R" + "F" * 47, "pin": "2468"})
+    r = t.post("/add-yourself", data={"name": "Dr. New Person", "branch": ["CSE (AI & ML)", "CSE (Cyber Security)", "CSE (AI & ML)"],
+                                      "sem": ["3", "5", "1"], "subject": ["Data Structures", "Cryptography", ""],
+                                      "grid": "R" + "F" * 47, "pin": "2468"})
     assert r.headers["Location"].endswith("/t/new-pin")
     t.post("/t/new-pin", data={"pin": "9999", "again": "9999"})
     assert t.get("/t/week").status_code == 200
@@ -261,11 +262,13 @@ def test_add_yourself(app):
     assert "Added Mathematics I" in page and "Sem 1 · Mathematics I" in page
     conn = db(c)
     grids = [r[0] for r in conn.execute("SELECT grid FROM faculty WHERE teacher='Dr. New Person'")]
-    assert len(grids) == 2 and grids[0] == grids[1] == "R" + "F" * 47
+    assert len(grids) == 3 and set(grids) == {"R" + "F" * 47}  # two from Add yourself, one from My week
     page = t.post("/t/week/add-subject", data={"branch": "CSE (AI & ML)", "sem": "1", "subject": "mathematics i"},
                   follow_redirects=True).get_data(as_text=True)
     assert "already have" in page
     assert "added another subject" in c.get("/attendance").get_data(as_text=True)
+    page = c.get("/attendance").get_data(as_text=True)
+    assert "CSE (AI &amp; ML) Sem 3 · Data Structures; CSE (Cyber Security) Sem 5 · Cryptography" in page
     page = c.get("/settings").get_data(as_text=True)
     assert "Dr. New Person" in page and "Added by the teacher" in page
     assert "added themselves" in c.get("/attendance").get_data(as_text=True)
@@ -345,3 +348,29 @@ def test_link_uses_https_behind_pythonanywhere(app):
     c = coordinator(app, full=False)
     page = c.get("/settings", headers={"X-Forwarded-Proto": "https"})
     assert 'value="https://' in page.get_data(as_text=True)
+
+
+def test_teacher_picks_branch_and_sem(app):
+    c = coordinator(app)
+    conn = db(c)
+    row = conn.execute("SELECT teacher FROM sessions GROUP BY lower(teacher) "
+                       "HAVING COUNT(DISTINCT branch || sem) > 1 LIMIT 1").fetchone()
+    if row is None:  # give one teacher a class in a second sem
+        a = conn.execute("SELECT * FROM sessions ORDER BY id LIMIT 1").fetchone()
+        other = conn.execute("SELECT id FROM sessions WHERE sem<>? OR branch<>? LIMIT 1", (a["sem"], a["branch"])).fetchone()
+        conn.execute("UPDATE sessions SET teacher=? WHERE id=?", (a["teacher"], other[0]))
+        conn.execute("INSERT INTO faculty(branch, sem, teacher, subject, grid) SELECT branch, sem, ?, 'X', ? "
+                     "FROM sessions WHERE id=?", (a["teacher"], "R" * 48, other[0]))
+        conn.commit()
+        row = (a["teacher"],)
+    t = sign_in_teacher(app, row[0])
+    rows = conn.execute("SELECT DISTINCT branch, sem FROM sessions WHERE lower(teacher)=lower(?)", (row[0],)).fetchall()
+    page = t.get("/t/timetable").get_data(as_text=True)
+    assert "All branches" in page
+    b, sem = rows[0]
+    page = t.get("/t/timetable", query_string={"branch": b, "sem": sem}).get_data(as_text=True)
+    n_all = conn.execute("SELECT COUNT(*) FROM sessions WHERE lower(teacher)=lower(?)", (row[0],)).fetchone()[0]
+    n_one = conn.execute("SELECT COUNT(*) FROM sessions WHERE lower(teacher)=lower(?) AND branch=? AND sem=?",
+                         (row[0], b, sem)).fetchone()[0]
+    assert f"{n_one} a week" in page and (n_one < n_all)
+    assert t.get("/t/today", query_string={"branch": b, "sem": sem}).status_code == 200

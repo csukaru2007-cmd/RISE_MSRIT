@@ -3,6 +3,7 @@
 {% block body %}
 {% if day != today %}<p><a href="{{ url_for('fac.t_today') }}">← Back to today</a></p>{% endif %}
 
+{% include "_class_picker.html" %}
 {% if late %}
 <section class="card fac-card late-card" aria-label="Not marked yet">
   <div class="card-head"><h2>Not marked yet · {{ late|length }} class{{ 'es' if late|length != 1 }}</h2><span class="pill bad">Overdue</span></div>

@@ -1,5 +1,6 @@
 {% extends "fac_base.html" %}
 {% block body %}
+{% include "_class_picker.html" %}
 {% if not saved %}
 <div class="empty">The coordinator has not saved the remedial timetable yet.</div>
 {% elif not rows %}

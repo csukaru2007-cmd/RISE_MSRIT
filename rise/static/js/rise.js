@@ -329,18 +329,39 @@
     document.querySelectorAll("#confirm-form [data-select]").forEach(function (b) { b.addEventListener("click", function () { setTimeout(check, 0); }); });
   }
 
-  // Add yourself / Another subject (teachers' site): subjects of the picked branch and sem as suggestions.
-  var selfForm = document.querySelector("form[data-subjects]");
-  if (selfForm) {
+  // Add yourself / Another subject (teachers' site): each row suggests the subjects of its branch and sem;
+  // "+ Another sem or subject" adds a row.
+  var subjForm = document.querySelector("form[data-subjects]");
+  if (subjForm) {
     var subj = JSON.parse(document.getElementById("subjects-json").textContent);
-    var list = document.getElementById("subj-list");
-    var fill = function () {
-      var k = selfForm.querySelector("[data-subj-branch]").value + "|" + selfForm.querySelector("[data-subj-sem]").value;
-      list.innerHTML = "";
-      (subj[k] || []).forEach(function (n) { var o = document.createElement("option"); o.value = n; list.appendChild(o); });
+    var nextId = 100;
+    var wire = function (row) {
+      var list = row.querySelector("datalist");
+      var fill = function () {
+        var k = row.querySelector("[data-subj-branch]").value + "|" + row.querySelector("[data-subj-sem]").value;
+        list.innerHTML = "";
+        (subj[k] || []).forEach(function (n) { var o = document.createElement("option"); o.value = n; list.appendChild(o); });
+      };
+      row.querySelectorAll("[data-subj-branch], [data-subj-sem]").forEach(function (el) { el.addEventListener("change", fill); });
+      var rm = row.querySelector("[data-subj-remove]");
+      if (rm) rm.addEventListener("click", function () { row.remove(); });
+      fill();
     };
-    selfForm.querySelectorAll("[data-subj-branch], [data-subj-sem]").forEach(function (el) { el.addEventListener("change", fill); });
-    fill();
+    subjForm.querySelectorAll(".subj-row").forEach(wire);
+    var addBtn = subjForm.querySelector("[data-subj-add]");
+    if (addBtn) addBtn.addEventListener("click", function () {
+      var rows = subjForm.querySelectorAll(".subj-row");
+      var last = rows[rows.length - 1], row = last.cloneNode(true), id = "subj-list-" + (nextId++);
+      row.querySelector("datalist").id = id;
+      var input = row.querySelector("input[name=subject]");
+      input.value = ""; input.required = false; input.setAttribute("list", id);
+      row.querySelector("[data-subj-branch]").value = last.querySelector("[data-subj-branch]").value;
+      row.querySelector("[data-subj-sem]").value = last.querySelector("[data-subj-sem]").value;
+      row.querySelector("[data-subj-remove]").hidden = false;
+      addBtn.parentNode.insertBefore(row, addBtn);
+      wire(row);
+      input.focus();
+    });
   }
 
   // Copy link (Settings → Faculty site).

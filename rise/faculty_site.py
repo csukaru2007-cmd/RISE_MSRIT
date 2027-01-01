@@ -264,9 +264,23 @@ def add_yourself():
     s = db.get_settings(conn)
     sems = term_sems(conn)
     subjects = _subject_lists(conn)
-    form = {"name": "", "branch": s["branches"][0], "sem": str(sems[0]), "subject": "", "grid": "F" * config.N_SLOTS}
+    form = {"name": "", "grid": "F" * config.N_SLOTS,
+            "rows": [{"branch": s["branches"][0], "sem": sems[0], "subject": ""}]}
     if request.method == "POST":
-        form.update({k: clean(request.form.get(k)) for k in ("name", "branch", "sem", "subject")})
+        form["name"] = clean(request.form.get("name"))
+        rows, bad = [], False
+        for b, sem, subj in zip(request.form.getlist("branch"), request.form.getlist("sem"),
+                                request.form.getlist("subject")):
+            b, subj = clean(b), clean(subj)
+            sem = int(sem) if str(sem).isdigit() else None
+            if not subj:
+                continue
+            if b not in s["branches"] or sem not in sems:
+                bad = True
+            elif not any(r["branch"] == b and r["sem"] == sem and r["subject"].lower() == subj.lower() for r in rows):
+                rows.append({"branch": b, "sem": sem, "subject": subj})
+        if rows:
+            form["rows"] = rows
         grid = (request.form.get("grid") or "").upper()
         if len(grid) == config.N_SLOTS and not set(grid) - set("EFR"):
             form["grid"] = grid
@@ -274,9 +288,8 @@ def add_yourself():
         key = f"t:{form['name'].lower()}"
         if locked(conn, key):
             flash("Too many wrong tries. Wait 15 minutes.", "error")
-        elif not (form["name"] and form["subject"] and form["branch"] in s["branches"]
-                  and form["sem"].isdigit() and int(form["sem"]) in sems):
-            flash("Fill in your name, branch, sem and subject.", "error")
+        elif not form["name"] or not rows or bad:
+            flash("Fill in your name, and branch, sem and subject for each class you teach.", "error")
         elif any(n.lower() == form["name"].lower() for n in teacher_names(conn)):
             flash("Your name is already in the list. Go back and pick it there.", "warn")
         elif not common_pin(conn) or pin != common_pin(conn):
@@ -285,16 +298,16 @@ def add_yourself():
                   "error")
         else:
             good_try(conn, key)
-            conn.execute("INSERT INTO faculty(branch, sem, teacher, subject, grid, source) VALUES (?,?,?,?,?, 'added')",
-                         (form["branch"], int(form["sem"]), form["name"], form["subject"], form["grid"]))
+            conn.executemany("INSERT INTO faculty(branch, sem, teacher, subject, grid, source) VALUES (?,?,?,?,?, 'added')",
+                             [(r["branch"], r["sem"], form["name"], r["subject"], form["grid"]) for r in rows])
             conn.execute("INSERT INTO teachers(name, pin_hash, added_by_teacher, added_at) VALUES (?, NULL, 1, ?) "
                          "ON CONFLICT(name) DO UPDATE SET added_by_teacher=1, added_at=excluded.added_at",
                          (form["name"], now_text()))
             conn.commit()
+            what = "; ".join(f"{r['branch']} Sem {r['sem']} · {r['subject']}" for r in rows)
             notify(conn, "added", form["name"],
-                   f"{form['name']} added themselves: {form['branch']} Sem {form['sem']} · {form['subject']} "
-                   f"· {form['grid'].count('R')} R periods.",
-                   {"branch": form["branch"], "sem": int(form["sem"])})
+                   f"{form['name']} added themselves: {what} · {form['grid'].count('R')} R periods.",
+                   {"branch": rows[0]["branch"], "sem": rows[0]["sem"]})
             start_session("teacher", form["name"], new_pin=True)
             return redirect(url_for("fac.t_new_pin"))
     return render_template("fac_add.html", title="Add yourself", form=form, subjects=subjects, sems=sems)
@@ -343,6 +356,20 @@ def _is_marked(conn, sid, day):
     return conn.execute("SELECT 1 FROM class_days WHERE session_id=? AND date=?", (sid, day.isoformat())).fetchone()
 
 
+def _my_classes_filter(conn):
+    """Branch + sem pickers for a teacher with classes in more than one: ('', 0) means all."""
+    combos = sorted({(r["branch"], r["sem"]) for r in teacher_rows(conn, me())})
+    b = request.args.get("branch", "")
+    sem = request.args.get("sem", type=int) or 0
+    if b and b not in {c[0] for c in combos}:
+        b = ""
+    return combos, b, sem
+
+
+def _keep(s, b, sem):
+    return (not b or s["branch"] == b) and (not sem or s["sem"] == sem)
+
+
 @bp.route("/t/today")
 def t_today():
     conn = db.get_db()
@@ -351,16 +378,17 @@ def t_today():
     day = attendance.parse_date(request.args.get("date")) if request.args.get("date") else today
     if day > today:
         day = today
-    classes = attendance.teacher_classes_on(conn, me(), day)
+    combos, fb, fsem = _my_classes_filter(conn)
+    classes = [c for c in attendance.teacher_classes_on(conn, me(), day) if _keep(c, fb, fsem)]
     for c in classes:
         row = conn.execute("SELECT * FROM class_days WHERE session_id=? AND date=?", (c["id"], day.isoformat())).fetchone()
         c["day_row"] = row
-    late = [x for x in attendance.not_marked(conn, s, teacher=me()) if x["date"] != day]
+    late = [x for x in attendance.not_marked(conn, s, teacher=me()) if x["date"] != day and _keep(x["session"], fb, fsem)]
     mine = conn.execute("SELECT * FROM notices WHERE kind='request' AND teacher=? ORDER BY id DESC LIMIT 5",
                         (me(),)).fetchall()
     return render_template("fac_today.html", title="Today", day=day, today=today, classes=classes, late=late,
                            requests=[dict(r, data=json.loads(r["data"])) for r in mine],
-                           saved=attendance.timetable_saved(conn))
+                           saved=attendance.timetable_saved(conn), combos=combos, fb=fb, fsem=fsem)
 
 
 @bp.route("/t/mark", methods=["POST"])
@@ -421,12 +449,14 @@ def t_ask():
 @bp.route("/t/timetable")
 def t_timetable():
     conn = db.get_db()
-    rows = [s for s in attendance._one_per_class(scheduler.sessions(conn)) if attendance.same_teacher(s["teacher"], me())]
+    combos, fb, fsem = _my_classes_filter(conn)
+    rows = [s for s in attendance._one_per_class(scheduler.sessions(conn))
+            if attendance.same_teacher(s["teacher"], me()) and _keep(s, fb, fsem)]
     by_slot = {}
     for s in rows:
         by_slot.setdefault(s["slot"], []).append(s)
     return render_template("fac_timetable.html", title="My timetable", rows=rows, by_slot=by_slot,
-                           saved=attendance.timetable_saved(conn))
+                           saved=attendance.timetable_saved(conn), combos=combos, fb=fb, fsem=fsem)
 
 
 def _my_grid(rows):
