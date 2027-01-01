@@ -90,7 +90,7 @@ def test_exe_mode_has_no_sign_in(tmp_path, monkeypatch):
 def test_setup_only_from_the_lab_pc(app):
     c = app.test_client()
     page = c.get("/setup", environ_base={"REMOTE_ADDR": "172.1.44.99"}).get_data(as_text=True)
-    assert "on the lab PC itself" in page
+    assert "cannot be chosen from here" in page and "--set-password" in page
     c.post("/setup", data={"password": "hacker-pass", "again": "hacker-pass"},
            environ_base={"REMOTE_ADDR": "172.1.44.99"})
     assert c.get("/").headers["Location"].endswith("/setup")  # still not set
@@ -281,3 +281,58 @@ def test_daily_backup_and_restore_keeps_password(app, tmp_path):
     conn = db(c)
     keys = {r[0] for r in conn.execute("SELECT key FROM settings")}
     assert {"coord_pw", "common_pin"} <= keys
+
+
+def test_first_page_of_the_day_makes_the_backup_in_every_folder(app, tmp_path, monkeypatch):
+    from rise import backup_task
+    monkeypatch.setenv("RISE_BACKUP_DIR", os.pathsep.join([str(tmp_path / "pc"), str(tmp_path / "onedrive")]))
+    monkeypatch.setattr(backup_task, "_done_for", None)
+    app.test_client().get("/signin")
+    for f in ("pc", "onedrive"):
+        files = os.listdir(tmp_path / f)
+        assert len(files) == 1 and files[0].startswith("RISE_daily_")
+
+
+def test_online_test_copy_reset_only_for_coordinator_and_keeps_password(app, monkeypatch):
+    monkeypatch.setenv("RISE_TEST_SITE", "1")
+    c = coordinator(app)
+    s, _ = teacher_with_class(c)
+    t = sign_in_teacher(app, s["teacher"])
+    assert t.post("/test/reset").headers["Location"].endswith("/t/today")  # a teacher cannot reset
+    assert app.test_client().get("/test/reset").headers["Location"].endswith("/signin")  # nor a visitor
+    assert db(c).execute("SELECT COUNT(*) FROM students").fetchone()[0] > 0
+    assert "Reset (empty everything)" in c.get("/").get_data(as_text=True)
+    c.post("/test/reset")
+    conn = db(c)
+    assert conn.execute("SELECT COUNT(*) FROM students").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM teachers").fetchone()[0] == 0
+    assert c.get("/uploads").status_code == 200  # still signed in
+    fresh = app.test_client()
+    assert fresh.post("/signin", data={"as": "coord", "password": "lab-pass-123"}).headers["Location"].endswith("/")
+    assert "2468" in c.get("/settings").get_data(as_text=True)
+
+
+def test_set_password_from_the_console(tmp_path, monkeypatch):
+    """PythonAnywhere: the password is chosen in a console, because the setup page works only on the PC itself."""
+    import getpass
+    import importlib
+    import sys
+    monkeypatch.setenv("RISE_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("RISE_SERVER", "1")  # run.py sets it; monkeypatch puts it back after the test
+    answers = iter(["short", "good-pass-1", "good-pass-1"])
+    monkeypatch.setattr(getpass, "getpass", lambda prompt="": next(answers))
+    monkeypatch.setattr(sys, "argv", ["run.py", "--set-password"])
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    run = importlib.import_module("run")
+    importlib.reload(run)
+    run.main()
+    from rise import create_app
+    c = create_app().test_client()
+    assert c.get("/").headers["Location"].endswith("/signin")
+    assert c.post("/signin", data={"as": "coord", "password": "good-pass-1"}).headers["Location"].endswith("/")
+
+
+def test_link_uses_https_behind_pythonanywhere(app):
+    c = coordinator(app, full=False)
+    page = c.get("/settings", headers={"X-Forwarded-Proto": "https"})
+    assert 'value="https://' in page.get_data(as_text=True)

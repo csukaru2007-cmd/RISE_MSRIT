@@ -6,9 +6,10 @@ REM  If RISE ever stops, it starts again after 10 seconds.
 REM ---------------------------------------------------------------------------
 set RISE_HOME=C:\RISE
 set RISE_DATA_DIR=%RISE_HOME%\data
-REM  Daily backup folder. Best OUTSIDE this PC's C: drive: a pen drive (E:\RISE_backups),
-REM  another drive, or a OneDrive folder (C:\Users\ADMIN\OneDrive\RISE_backups).
-if "%RISE_BACKUP_DIR%"=="" set RISE_BACKUP_DIR=%RISE_HOME%\backups
+REM  Daily backup: saved the first time RISE is opened each day, last 30 kept.
+REM  You can give two folders separated by ; so one copy is OUTSIDE this PC, for example:
+REM  set RISE_BACKUP_DIR=%RISE_HOME%\backups;C:\Users\ADMIN\OneDrive\RISE_backups
+set RISE_BACKUP_DIR=%RISE_HOME%\backups
 set RISE_PORT=8080
 
 if not exist "%RISE_DATA_DIR%" mkdir "%RISE_DATA_DIR%"

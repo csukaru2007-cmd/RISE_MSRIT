@@ -1,15 +1,15 @@
-"""Daily backup on the lab PC (server mode only).
+"""Daily backup (server mode only: the lab PC or the online copy).
 
-Once a day (at start and then every hour it checks) RISE copies everything into one .rise file in the
-backup folder: RISE_BACKUP_DIR, best on another drive, a pen drive or a synced folder such as OneDrive.
-The last 30 daily files are kept. Restore any of them in Settings → Backup.
+RISE does not run all day, so there is no fixed backup time: the first time anyone opens RISE on a day,
+it copies everything into one .rise file in each backup folder. RISE_BACKUP_DIR can hold several folders
+separated by ";" (Windows) or ":" (Linux), e.g. one on the PC and one in OneDrive or on a pen drive.
+The last 30 daily files are kept in each. Restore any of them in Settings → Backup.
 """
 import datetime as dt
 import glob
 import os
 import sqlite3
 import threading
-import time
 
 from . import config, db
 
@@ -17,8 +17,12 @@ KEEP = 30
 PREFIX = "RISE_daily_"
 
 
+def folders():
+    return [f for f in config.backup_dir().split(os.pathsep) if f.strip()]
+
+
 def backup_now(folder=None):
-    folder = folder or config.backup_dir()
+    folder = folder or folders()[0]
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f"{PREFIX}{dt.date.today().isoformat()}.rise")
     tmp = path + ".part"
@@ -37,23 +41,33 @@ def backup_now(folder=None):
 
 def last_backup(folder=None):
     """(file name, time) of the newest daily backup, or None."""
-    files = sorted(glob.glob(os.path.join(folder or config.backup_dir(), f"{PREFIX}*.rise")))
+    files = sorted(glob.glob(os.path.join(folder or folders()[0], f"{PREFIX}*.rise")))
     if not files:
         return None
     t = dt.datetime.fromtimestamp(os.path.getmtime(files[-1]))
     return os.path.basename(files[-1]), t.strftime("%d %b %Y, %I:%M %p")
 
 
-def _loop():
-    while True:
-        today = os.path.join(config.backup_dir(), f"{PREFIX}{dt.date.today().isoformat()}.rise")
-        if not os.path.exists(today):
+_done_for = None
+_lock = threading.Lock()
+problems = []  # folders that failed today (e.g. pen drive not plugged in), shown in Settings
+
+
+def daily_if_needed():
+    """Called on every page: makes today's backup once, the first time RISE is opened that day."""
+    global _done_for
+    today = dt.date.today()
+    if _done_for == today:
+        return
+    with _lock:
+        if _done_for == today:
+            return
+        problems.clear()
+        for folder in folders():
+            if os.path.exists(os.path.join(folder, f"{PREFIX}{today.isoformat()}.rise")):
+                continue
             try:
-                print("RISE daily backup saved:", backup_now())
-            except OSError as exc:  # e.g. the pen drive is not plugged in: try again in an hour
-                print("RISE daily backup FAILED:", exc)
-        time.sleep(3600)
-
-
-def start():
-    threading.Thread(target=_loop, name="rise-daily-backup", daemon=True).start()
+                backup_now(folder)
+            except (OSError, sqlite3.Error) as exc:
+                problems.append(f"{folder}: {exc}")
+        _done_for = today

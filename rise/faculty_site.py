@@ -128,7 +128,8 @@ def site_link():
     name, _, port = host.partition(":")
     if name in ("localhost", "127.0.0.1", "[::1]") and lan_ip():
         host = f"{lan_ip()}:{port}" if port else lan_ip()
-    return f"{request.scheme}://{host}/"
+    scheme = request.headers.get("X-Forwarded-Proto", request.scheme).split(",")[0].strip()
+    return f"{scheme}://{host}/"
 
 
 def from_this_pc():
@@ -150,6 +151,9 @@ def guard():
             flash("You were signed out after 30 minutes without use. Sign in again.", "warn")
         else:
             session["seen"] = time.time()
+    if ep != "static":
+        from . import backup_task
+        backup_task.daily_if_needed()
     if ep in OPEN_PAGES:
         return None
     if not coord_hash():

@@ -9,7 +9,8 @@
     <button class="btn btn-yellow press" type="submit">Save password and open RISE</button>
   </form>
   {% else %}
-  <p>RISE is not set up yet. The coordinator password can only be chosen <b>on the lab PC itself</b>: open <code>http://localhost:8080</code> there.</p>
+  <p>RISE is not set up yet. For safety the coordinator password cannot be chosen from here. On the computer RISE runs on, either open <code>http://localhost:8080</code> there, or type this in a console in the RISE folder:</p>
+  <pre class="code">python run.py --set-password</pre>
   {% endif %}
 </section>
 {% endblock %}

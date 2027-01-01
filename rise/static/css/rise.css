@@ -279,3 +279,4 @@ tr[hidden] { display: none; }
 .week-t { width: auto; }
 .week-t th, .week-t td { padding: 2px !important; }
 @media (max-width: 560px) { .week-t .fac-cell { width: 29px; height: 28px; font-size: 11px; } .week-t th { font-size: 12px; } }
+pre.code { background: var(--soft); border: 2px solid var(--line); border-radius: 12px; padding: 10px 14px; font-size: 14px; overflow-x: auto; margin: 0; }

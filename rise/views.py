@@ -1174,7 +1174,8 @@ def settings_page():
                              "added": rec["added_at"] if rec and rec["added_by_teacher"] else None,
                              "locked": faculty_site.locked(conn, f"t:{name.lower()}")})
         site = {"link": faculty_site.site_link(), "common_pin": faculty_site.common_pin(conn), "teachers": teachers,
-                "backup_dir": config.backup_dir(), "last_backup": backup_task.last_backup()}
+                "backup_dirs": backup_task.folders(), "last_backup": backup_task.last_backup(),
+                "backup_problems": list(backup_task.problems)}
     return render_template("settings.html", title="Settings", warnings=warnings, old_data=old_data,
                            data_dir=config.data_dir(), cut=cut, branch_info=branch_info, site=site)
 
@@ -1386,7 +1387,14 @@ def test_reset():
     if request.method == "GET":
         return render_template("confirm_reset.html", title="Reset test website")
     from . import demo
-    demo.empty_all(db.get_db())
+    conn = db.get_db()
+    keep = {k: v for k, v in S().items() if k in ("coord_pw", "common_pin")}
+    demo.empty_all(conn)
+    for t in ("notices", "teachers", "signin_locks"):  # the teachers' site starts fresh too
+        conn.execute(f"DELETE FROM {t}")
+    conn.commit()
+    for k, v in keep.items():  # the coordinator stays signed in with the same password and common PIN
+        db.set_setting(k, v, conn)
     pending = os.path.join(config.data_dir(), "pending")  # uploads waiting for Confirm and save
     if os.path.isdir(pending):
         for name in os.listdir(pending):

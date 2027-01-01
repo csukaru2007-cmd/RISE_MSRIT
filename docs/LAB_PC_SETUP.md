@@ -37,7 +37,8 @@ C:\RISE\venv\Scripts\python.exe -m pip install -r C:\RISE\app\requirements.txt
 1. Double-click `C:\RISE\app\packaging\lab_pc\start_rise_server.bat`. A black window stays open: that is RISE running.
 2. On **this PC**, open **http://localhost:8080** in a browser.
 3. Choose the **coordinator password** (8 or more characters). It can only be set from the lab PC itself, so nobody
-   on the network can set it before you. You can change it later in **Settings > Coordinator password**.
+   on the network can set it before you. (Forgot it? In a Command Prompt in `C:\RISE\app`:
+   `set RISE_DATA_DIR=C:\RISE\data` then `C:\RISE\venv\Scripts\python.exe run.py --set-password`.) You can change it later in **Settings > Coordinator password**.
 4. **Settings > Faculty site**: choose the **common PIN** (4 to 8 digits). Upload the files as usual.
 
 ## 4. Try it from a phone on college Wi-Fi
@@ -64,14 +65,19 @@ mark show as **Not marked yet** (red) the next time, for them and for the coordi
 
 ## 7. Daily backup outside the PC
 
-Every day RISE saves `RISE_daily_YYYY-MM-DD.rise` and keeps the last 30. By default it goes to
-`C:\RISE\backups`, which is lost if the PC is formatted. Put it **outside** the PC:
+RISE does not run all day, so there is no fixed backup time: the **first time anyone opens RISE each day** it
+saves `RISE_daily_YYYY-MM-DD.rise` and keeps the last 30. By default it goes to `C:\RISE\backups`, which is lost
+if the PC is formatted. Keep a second copy **outside** the PC: open `start_rise_server.bat` in Notepad and change
+the `RISE_BACKUP_DIR` line to two folders separated by `;`, for example
 
-* open `start_rise_server.bat` in Notepad and change `%RISE_HOME%\backups` on the `RISE_BACKUP_DIR` line to one of:
-  * a OneDrive folder, e.g. `C:\Users\ADMIN\OneDrive\RISE_backups` (copied to the cloud when OneDrive runs), or
-  * a pen drive or second drive kept plugged in, e.g. `E:\RISE_backups`.
-* Settings > Backup shows the last daily backup. You can also press **Download backup** any time and keep the
-  file on your laptop. **Restore from backup** puts everything back (the lab PC's password and common PIN stay).
+```
+set RISE_BACKUP_DIR=%RISE_HOME%\backups;C:\Users\ADMIN\OneDrive\RISE_backups
+```
+
+(a OneDrive folder is copied to the cloud; a pen drive such as `E:\RISE_backups` also works). Settings > Backup
+shows the last daily backup and warns if a folder could not be written. Also press **Download backup** once a week
+and keep the file on the coordinator's laptop. **Restore from backup** puts everything back (the lab PC's password
+and common PIN stay).
 
 ## 8. Keep the folder private
 
