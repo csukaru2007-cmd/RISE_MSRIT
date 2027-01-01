@@ -19,17 +19,12 @@ as **whitehat2007**.
 
 **Consoles** tab → **Bash**. Paste these lines one by one.
 
-To test the **review version** (teachers' site, before it goes into main):
-
 ```bash
 cd ~/RISE_MSRIT
-git fetch origin claude/faculty-site
-git checkout claude/faculty-site
+git checkout main
 git pull
 source ~/.virtualenvs/rise/bin/activate && pip install -r requirements.txt
 ```
-
-(After it is in main, use `git checkout main && git pull` instead.)
 
 ### A2. Update the WSGI file (Web tab)
 
