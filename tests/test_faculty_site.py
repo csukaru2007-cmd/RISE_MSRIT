@@ -255,6 +255,17 @@ def test_add_yourself(app):
     assert r.headers["Location"].endswith("/t/new-pin")
     t.post("/t/new-pin", data={"pin": "9999", "again": "9999"})
     assert t.get("/t/week").status_code == 200
+    # a second sem: same week, coordinator told
+    page = t.post("/t/week/add-subject", data={"branch": "CSE (AI & ML)", "sem": "1", "subject": "Mathematics I"},
+                  follow_redirects=True).get_data(as_text=True)
+    assert "Added Mathematics I" in page and "Sem 1 · Mathematics I" in page
+    conn = db(c)
+    grids = [r[0] for r in conn.execute("SELECT grid FROM faculty WHERE teacher='Dr. New Person'")]
+    assert len(grids) == 2 and grids[0] == grids[1] == "R" + "F" * 47
+    page = t.post("/t/week/add-subject", data={"branch": "CSE (AI & ML)", "sem": "1", "subject": "mathematics i"},
+                  follow_redirects=True).get_data(as_text=True)
+    assert "already have" in page
+    assert "added another subject" in c.get("/attendance").get_data(as_text=True)
     page = c.get("/settings").get_data(as_text=True)
     assert "Dr. New Person" in page and "Added by the teacher" in page
     assert "added themselves" in c.get("/attendance").get_data(as_text=True)

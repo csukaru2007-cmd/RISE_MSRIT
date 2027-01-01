@@ -329,8 +329,8 @@
     document.querySelectorAll("#confirm-form [data-select]").forEach(function (b) { b.addEventListener("click", function () { setTimeout(check, 0); }); });
   }
 
-  // Add yourself (teachers' site): subjects of the picked branch and sem as suggestions.
-  var selfForm = document.getElementById("add-self-form");
+  // Add yourself / Another subject (teachers' site): subjects of the picked branch and sem as suggestions.
+  var selfForm = document.querySelector("form[data-subjects]");
   if (selfForm) {
     var subj = JSON.parse(document.getElementById("subjects-json").textContent);
     var list = document.getElementById("subj-list");

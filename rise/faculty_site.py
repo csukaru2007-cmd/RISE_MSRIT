@@ -263,9 +263,7 @@ def add_yourself():
         return redirect(url_for("fac.setup"))
     s = db.get_settings(conn)
     sems = term_sems(conn)
-    subjects = {}
-    for r in conn.execute("SELECT branch, sem, name FROM subjects ORDER BY name"):
-        subjects.setdefault(f"{r['branch']}|{r['sem']}", []).append(r["name"])
+    subjects = _subject_lists(conn)
     form = {"name": "", "branch": s["branches"][0], "sem": str(sems[0]), "subject": "", "grid": "F" * config.N_SLOTS}
     if request.method == "POST":
         form.update({k: clean(request.form.get(k)) for k in ("name", "branch", "sem", "subject")})
@@ -485,7 +483,38 @@ def t_week():
               if n else "Nothing changed.", "ok")
         return redirect(url_for("fac.t_week"))
     return render_template("fac_week.html", title="My week", rows=rows, grid=_my_grid(rows) if rows else "",
-                           clash=_my_clashes(conn) if rows else [])
+                           clash=_my_clashes(conn) if rows else [], subjects=_subject_lists(conn),
+                           sems=term_sems(conn))
+
+
+def _subject_lists(conn):
+    out = {}
+    for r in conn.execute("SELECT branch, sem, name FROM subjects ORDER BY name"):
+        out.setdefault(f"{r['branch']}|{r['sem']}", []).append(r["name"])
+    return out
+
+
+@bp.route("/t/week/add-subject", methods=["POST"])
+def t_add_subject():
+    """A teacher who takes more than one sem or subject adds the next one (same week)."""
+    conn = db.get_db()
+    rows = teacher_rows(conn, me())
+    s = db.get_settings(conn)
+    b, sem, subject = clean(request.form.get("branch")), request.form.get("sem", type=int), clean(request.form.get("subject"))
+    if not rows or b not in s["branches"] or sem not in term_sems(conn) or not subject:
+        flash("Pick the branch and sem, and type the subject.", "error")
+        return redirect(url_for("fac.t_week"))
+    if any(r["branch"] == b and r["sem"] == sem and r["subject"].lower() == subject.lower() for r in rows):
+        flash(f"You already have {subject} in {b} Sem {sem}.", "warn")
+        return redirect(url_for("fac.t_week"))
+    grid = _my_grid(rows)
+    conn.execute("INSERT INTO faculty(branch, sem, teacher, subject, grid, source) VALUES (?,?,?,?,?, 'added')",
+                 (b, sem, rows[0]["teacher"], subject, grid))
+    conn.commit()
+    notify(conn, "added", me(), f"{me()} added another subject: {b} Sem {sem} · {subject} "
+           f"· {grid.count('R')} R periods (same week).", {"branch": b, "sem": sem})
+    flash(f"Added {subject} ({b} Sem {sem}). Your week stays the same. The coordinator can see it now.", "ok")
+    return redirect(url_for("fac.t_week"))
 
 
 @bp.route("/t/week/template")

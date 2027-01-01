@@ -20,6 +20,21 @@
 </section>
 
 <section class="card fac-card">
+  <h2>Another sem or subject</h2>
+  <p class="muted">Teach more than one? Add it here. It uses the same week as above, and the coordinator gets a notification.</p>
+  <form method="post" action="{{ url_for('fac.t_add_subject') }}" class="stack" data-subjects>
+    <div class="actions" style="flex-wrap:nowrap">
+      <label class="field" style="flex:2">Branch<select class="select" name="branch" data-subj-branch>{% for b in branches %}<option>{{ b }}</option>{% endfor %}</select></label>
+      <label class="field" style="flex:1">Sem<select class="select" name="sem" data-subj-sem>{% for x in sems %}<option value="{{ x }}">Sem {{ x }}</option>{% endfor %}</select></label>
+    </div>
+    <label class="field">Subject<input class="input" name="subject" list="subj-list" required autocomplete="off"></label>
+    <datalist id="subj-list"></datalist>
+    <script type="application/json" id="subjects-json">{{ subjects|tojson }}</script>
+    <button class="btn btn-blue press" type="submit" style="align-self:flex-start">+ Add subject</button>
+  </form>
+</section>
+
+<section class="card fac-card">
   <h2>Upload my timetable (Excel)</h2>
   <p class="muted">Same faculty template as always, with only your rows. It replaces your week.</p>
   <div class="actions">
