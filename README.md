@@ -236,6 +236,13 @@ The .exe is built on GitHub's own Windows computers by [`.github/workflows/build
 ---
 
 <a id="run-it-from-the-code-any-computer"></a>
+### On the lab PC for teachers (server mode)
+
+`python run.py --server` runs the whole of RISE on one PC for everyone on the college network (port 8080):
+the coordinator signs in with a password, teachers sign in with their name and a PIN and mark attendance for
+their own classes, and a backup is saved every day. Steps, start-with-Windows and backup: [docs/LAB_PC_SETUP.md](docs/LAB_PC_SETUP.md).
+RISE.exe without `--server` is unchanged (no password).
+
 ## 6. Run it from the code (any computer)
 
 Needs Python 3.10 or newer.

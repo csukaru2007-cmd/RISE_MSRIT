@@ -1,0 +1,31 @@
+{% extends "fac_base.html" %}
+{% block body %}
+{% include "_class_picker.html" %}
+{% if not saved %}
+<div class="empty">The coordinator has not saved the remedial timetable yet.</div>
+{% elif not rows %}
+<div class="empty">You have no remedial classes in this term's timetable.</div>
+{% else %}
+<section class="card fac-card">
+  <h2>My remedial classes · {{ rows|length }} a week</h2>
+  <div class="stack" style="gap:8px">
+  {% for s in rows %}
+    <div class="fac-class">
+      <div class="period-badge"><b>{{ config.PERIODS[s.period][0] }}</b><span>{{ config.PERIODS[s.period][1] }}</span></div>
+      <div><b>{{ config.DAYS[s.day] }}</b> · {{ s.group_label }}{% if s.combined %} <span class="tag-combined">Combined</span>{% endif %}
+        <div class="muted">{{ s.branch }} Sem {{ s.sem }} · Sections {{ s.sections|join(', ') }} · {{ s.room }} · {{ s.students|length }} students</div></div>
+    </div>
+  {% endfor %}
+  </div>
+</section>
+<section class="card fac-card">
+  <h2>Week view</h2>
+  <div class="table-wrap"><table class="t week-t">
+    <thead><tr><th></th>{% for p in config.PERIODS %}<th style="text-align:center">{{ p[0] }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for d in range(6) %}<tr><th style="padding:4px 8px">{{ config.DAY_SHORT[d] }}</th>
+      {% for p in range(8) %}{% set here = by_slot.get(d*8+p) %}<td style="padding:2px">{% if here %}<span class="fac-cell vR mine" title="{{ here[0].subject }}">{{ here[0].subject[:3] }}</span>{% endif %}</td>{% endfor %}
+    </tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+{% endblock %}

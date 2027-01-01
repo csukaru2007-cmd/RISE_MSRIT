@@ -328,4 +328,57 @@
     document.getElementById("confirm-form").addEventListener("change", check);
     document.querySelectorAll("#confirm-form [data-select]").forEach(function (b) { b.addEventListener("click", function () { setTimeout(check, 0); }); });
   }
+
+  // Add yourself / Another subject (teachers' site): each row suggests the subjects of its branch and sem;
+  // "+ Another sem or subject" adds a row.
+  var subjForm = document.querySelector("form[data-subjects]");
+  if (subjForm) {
+    var subj = JSON.parse(document.getElementById("subjects-json").textContent);
+    var nextId = 100;
+    var wire = function (row) {
+      var list = row.querySelector("datalist");
+      var fill = function () {
+        var k = row.querySelector("[data-subj-branch]").value + "|" + row.querySelector("[data-subj-sem]").value;
+        list.innerHTML = "";
+        (subj[k] || []).forEach(function (n) { var o = document.createElement("option"); o.value = n; list.appendChild(o); });
+      };
+      row.querySelectorAll("[data-subj-branch], [data-subj-sem]").forEach(function (el) { el.addEventListener("change", fill); });
+      var rm = row.querySelector("[data-subj-remove]");
+      if (rm) rm.addEventListener("click", function () { row.remove(); });
+      fill();
+    };
+    subjForm.querySelectorAll(".subj-row").forEach(wire);
+    var addBtn = subjForm.querySelector("[data-subj-add]");
+    if (addBtn) addBtn.addEventListener("click", function () {
+      var rows = subjForm.querySelectorAll(".subj-row");
+      var last = rows[rows.length - 1], row = last.cloneNode(true), id = "subj-list-" + (nextId++);
+      row.querySelector("datalist").id = id;
+      var input = row.querySelector("input[name=subject]");
+      input.value = ""; input.required = false; input.setAttribute("list", id);
+      row.querySelector("[data-subj-branch]").value = last.querySelector("[data-subj-branch]").value;
+      row.querySelector("[data-subj-sem]").value = last.querySelector("[data-subj-sem]").value;
+      row.querySelector("[data-subj-remove]").hidden = false;
+      addBtn.parentNode.insertBefore(row, addBtn);
+      wire(row);
+      input.focus();
+    });
+  }
+
+  // Copy link (Settings → Faculty site).
+  document.querySelectorAll("[data-copy]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var input = document.getElementById(b.getAttribute("data-copy"));
+      input.select();
+      if (navigator.clipboard) navigator.clipboard.writeText(input.value); else document.execCommand("copy");
+      b.textContent = "Copied";
+    });
+  });
+
+  // "Show all" for long lists.
+  document.querySelectorAll("[data-show-more]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      document.querySelectorAll("[" + b.getAttribute("data-show-more") + "]").forEach(function (r) { r.hidden = false; });
+      b.remove();
+    });
+  });
 })();

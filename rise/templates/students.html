@@ -36,7 +36,7 @@
     <input type="hidden" name="faculty_id" value="{{ f.id }}">
     <input type="hidden" name="grid" value="{{ f.grid }}" data-fac-grid>
     <div class="actions" style="justify-content:space-between">
-      <div><b>{{ f.teacher }}</b> <span class="muted">· {{ f.subject }} · <span data-fac-r>{{ f.grid.count('R') }}</span> R periods</span></div>
+      <div><b>{{ f.teacher }}</b> {% if f.source == 'added' %}<span class="tag-teacher">Added by the teacher</span> {% elif f.source == 'changed' %}<span class="tag-teacher">Changed by teacher</span> {% endif %}<span class="muted">· {{ f.subject }} · <span data-fac-r>{{ f.grid.count('R') }}</span> R periods</span></div>
       <div class="row-tools">
         <button type="button" class="btn btn-second btn-small" data-open="dlg-edit-teacher" data-fillfaculty_id="{{ f.id }}" data-fillteacher="{{ f.teacher }}" data-fillsubject="{{ f.subject }}">Edit</button>
         <button type="button" class="btn btn-danger btn-small" data-open="dlg-remove-teacher" data-fillfaculty_id="{{ f.id }}" data-fillwho="{{ f.teacher }} · {{ f.subject }}">Remove</button>

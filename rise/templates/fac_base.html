@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }} · RISE Faculty</title>
+<link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/rise.css') }}?v={{ version }}">
+</head>
+<body class="fac-body">
+<header class="topbar">
+  <div class="topbar-in fac-top">
+    <span class="brand">
+      <img src="{{ url_for('static', filename='img/rit_logo.png') }}" alt="Ramaiah Institute of Technology logo">
+      <span class="brand-text"><span class="brand-name">RISE</span><span class="brand-sub">Faculty · RIT</span></span>
+    </span>
+    {% if role == 'teacher' and not session.get('new_pin') %}
+    <nav class="nav" aria-label="Teacher pages">
+      {% for ep, label in [('fac.t_today','Today'),('fac.t_timetable','My timetable'),('fac.t_week','My week')] %}
+      <a class="press" href="{{ url_for(ep) }}" {% if endpoint == ep %}aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+    <div class="actions fac-me"><span class="pill">{{ me }}</span><a class="btn btn-second btn-small" href="{{ url_for('fac.signout') }}">Sign out</a></div>
+    {% endif %}
+  </div>
+</header>
+<main class="page fac-page">
+  <h1>{% block heading %}{{ title }}{% endblock %}</h1>
+  {% with msgs = get_flashed_messages(with_categories=true) %}
+  {% for cat, msg in msgs %}<div class="flash {{ cat if cat in ['ok','warn','error'] else 'ok' }}" role="status">{{ msg }}</div>{% endfor %}
+  {% endwith %}
+  {% block body %}{% endblock %}
+</main>
+<footer class="foot">RISE {{ version }} · Faculty · Ramaiah Institute of Technology</footer>
+<script src="{{ url_for('static', filename='js/rise.js') }}?v={{ version }}"></script>
+</body>
+</html>

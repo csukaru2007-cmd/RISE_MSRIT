@@ -1,0 +1,18 @@
+{% if combos|length > 1 %}
+<form method="get" class="card fac-card picker" aria-label="Pick a class">
+  {% if day is defined and day != today %}<input type="hidden" name="date" value="{{ day.isoformat() }}">{% endif %}
+  <div class="actions" style="flex-wrap:nowrap">
+    <label class="field" style="flex:2">Branch<select class="select" name="branch" data-autosubmit>
+      <option value="">All branches</option>
+      {% for b in combos|map(attribute=0)|unique %}<option {% if b == fb %}selected{% endif %}>{{ b }}</option>{% endfor %}
+    </select></label>
+    <label class="field" style="flex:1">Sem<select class="select" name="sem" data-autosubmit>
+      <option value="">All</option>
+      {% set ns = namespace(opts=[]) %}
+      {% for c in combos %}{% if (not fb or c[0] == fb) and c[1] not in ns.opts %}{% set ns.opts = ns.opts + [c[1]] %}{% endif %}{% endfor %}
+      {% for x in ns.opts|sort %}<option value="{{ x }}" {% if x == fsem %}selected{% endif %}>Sem {{ x }}</option>{% endfor %}
+    </select></label>
+  </div>
+  <noscript><button class="btn btn-second" type="submit">Show</button></noscript>
+</form>
+{% endif %}

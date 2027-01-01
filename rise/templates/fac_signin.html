@@ -1,0 +1,31 @@
+{% extends "fac_base.html" %}
+{% block heading %}{{ 'Coordinator sign in' if who_tab == 'coord' else 'Faculty sign in' }}{% endblock %}
+{% block body %}
+<section class="card fac-card">
+  {% if who_tab == 'coord' %}
+  <form method="post" class="stack">
+    <input type="hidden" name="as" value="coord">
+    <p class="muted">The coordinator password opens the whole of RISE.</p>
+    <label class="field">Password<input class="input" type="password" name="password" autocomplete="current-password" required autofocus></label>
+    <button class="btn btn-yellow press big-btn" type="submit">Sign in</button>
+  </form>
+  <p class="muted">Teacher? <a href="{{ url_for('fac.signin') }}">Sign in with your name and PIN</a></p>
+  {% else %}
+  <form method="post" class="stack">
+    <input type="hidden" name="as" value="teacher">
+    <p class="muted">One link for all teachers. Pick your name: the list comes from the faculty file the coordinator uploaded.</p>
+    {% if not names %}<div class="warnbox">No teachers yet. The coordinator has to upload the faculty file first, or use “Add yourself” below.</div>{% endif %}
+    <label class="field">Your name
+      <select class="select" name="name" required>
+        <option value="">Pick your name</option>
+        {% for n in names %}<option {% if n == picked %}selected{% endif %}>{{ n }}</option>{% endfor %}
+      </select></label>
+    <label class="field">PIN<input class="input pin-input" type="password" name="pin" inputmode="numeric" autocomplete="current-password" required></label>
+    <button class="btn btn-yellow press big-btn" type="submit">Sign in</button>
+    <p class="muted">First time? Use the common PIN from the coordinator, then you choose your own.</p>
+  </form>
+  <div class="info-box">Not in the list? <a href="{{ url_for('fac.add_yourself') }}">Add yourself</a></div>
+  <p class="muted" style="text-align:right"><a href="{{ url_for('fac.signin', **{'as': 'coord'}) }}">Coordinator sign in</a></p>
+  {% endif %}
+</section>
+{% endblock %}

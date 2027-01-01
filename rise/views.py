@@ -9,7 +9,7 @@ import tempfile
 from flask import (Blueprint, abort, flash, redirect, render_template, request, send_file, session,
                    url_for)
 
-from . import attendance, config, db, excel_export, excel_import, reports, scheduler, selection
+from . import attendance, config, db, excel_export, excel_import, faculty_site, reports, scheduler, selection
 
 bp = Blueprint("rise", __name__)
 
@@ -32,6 +32,8 @@ def S():
 
 def branch():
     branches = S()["branches"]
+    if request.args.get("branch") in branches:  # links from notifications open the right branch
+        session["branch"] = request.args["branch"]
     b = session.get("branch")
     if b not in branches:
         b = branches[0]
@@ -1029,10 +1031,86 @@ def attendance_page():
     classes = attendance.classes_on(conn, b, day)
     _, per_student = attendance.percentages(conn, None, s["start_date"])
     before_start = bool(s["start_date"]) and day.isoformat() < s["start_date"]
+    site = {}
+    if config.server_mode():  # the teachers' site: what came in, what is missing, who marked what
+        rec_day = attendance.parse_date(request.args.get("rec_date") or request.args.get("date"))
+        site = {"notices": [dict(n, data=json.loads(n["data"])) for n in conn.execute(
+                    "SELECT * FROM notices WHERE status='new' ORDER BY id DESC")],
+                "late": attendance.not_marked(conn, s),
+                "rec_day": rec_day, "records": attendance.records(conn, rec_day),
+                "asked": {(n["data"]["session_id"], n["data"]["date"]) for n in (
+                    dict(x, data=json.loads(x["data"])) for x in conn.execute(
+                        "SELECT * FROM notices WHERE kind='request' AND status='new'"))}}
     return render_template("attendance.html", title="Attendance", day=day, classes=classes,
                            per_student={k: attendance.pct(v) for k, v in per_student.items()},
                            saved=attendance.timetable_saved(conn, b), before_start=before_start,
-                           today=dt.date.today())
+                           today=dt.date.today(), site=site)
+
+
+@bp.route("/notices/<int:nid>", methods=["POST"])
+def notice_action(nid):
+    """Approve / Reject a change request, or OK (seen) any other notification."""
+    conn = db.get_db()
+    n = conn.execute("SELECT * FROM notices WHERE id=? AND status='new'", (nid,)).fetchone()
+    if n is None:
+        return redirect(url_for("rise.attendance_page"))
+    action = request.form.get("action")
+    data = json.loads(n["data"])
+    if n["kind"] == "request" and action == "approve":
+        rows = attendance.siblings(conn, data["session_id"])
+        for r in rows:
+            conn.execute("UPDATE attendance SET present=? WHERE session_id=? AND date=? AND student_id=?",
+                         (data["to"], r["id"], data["date"], data["student_id"]))
+        conn.execute("UPDATE class_days SET marked_at=? WHERE session_id IN (%s) AND date=?" % ",".join("?" * len(rows)),
+                     (dt.datetime.now().isoformat(timespec="minutes"), *[r["id"] for r in rows], data["date"]))
+        status, msg = "approved", "Change approved: the attendance is updated."
+    elif n["kind"] == "request" and action == "reject":
+        status, msg = "rejected", "Change request rejected: nothing changed."
+    else:
+        status, msg = "seen", None
+    conn.execute("UPDATE notices SET status=? WHERE id=?", (status, nid))
+    conn.commit()
+    if msg:
+        flash(msg, "ok")
+    return redirect(url_for("rise.attendance_page") + "#notices")
+
+
+@bp.route("/attendance/all.xlsx")
+def attendance_all_xlsx():
+    """Every saved class with who marked it: one row per class per date."""
+    import io
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill
+    conn = db.get_db()
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Attendance"
+    head = ["Date", "Day", "Period", "Subject", "Group", "Branch", "Sem", "Teacher", "Present", "Students",
+            "Status", "Marked by", "Marked at", "Reason (not held)"]
+    ws.append(head)
+    for c in ws[1]:
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = PatternFill("solid", fgColor="10264D")
+    rows = conn.execute(
+        "SELECT cd.*, se.day, se.period, se.group_label, se.branch, se.sem, se.teacher, se.students, se.combo, "
+        "su.name AS subject FROM class_days cd JOIN sessions se ON se.id = cd.session_id "
+        "JOIN subjects su ON su.id = se.subject_id ORDER BY cd.date, se.period, se.branch").fetchall()
+    for r in rows:
+        n = len(json.loads(r["students"]))
+        p = conn.execute("SELECT COALESCE(SUM(present), 0) FROM attendance WHERE session_id=? AND date=?",
+                         (r["session_id"], r["date"])).fetchone()[0]
+        d = dt.date.fromisoformat(r["date"])
+        ws.append([r["date"], d.strftime("%a"), config.PERIODS[r["period"]][0], r["subject"], r["group_label"],
+                   r["branch"], r["sem"], r["teacher"], p if r["status"] == "held" else "", n,
+                   {"held": "Held", "cancelled": "Not held", "holiday": "Holiday"}.get(r["status"], r["status"]),
+                   r["marked_by"] or "", (r["marked_at"] or "").replace("T", " "), r["note"] or ""])
+    for col, w in zip("ABCDEFGHIJKLMN", (12, 6, 7, 26, 22, 20, 5, 22, 8, 9, 10, 20, 17, 30)):
+        ws.column_dimensions[col].width = w
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return send_file(buf, mimetype=XLSX, as_attachment=True,
+                     download_name=f"RISE_attendance_{dt.date.today().isoformat()}.xlsx")
 
 
 @bp.route("/attendance/save", methods=["POST"])
@@ -1086,8 +1164,55 @@ def settings_page():
         cut[sem] = {"out_of": o, "marks": selection.marks_for(r["cutoff"], o),
                     "maxes": selection.sem_maxes(conn, sem), "auto": not r.get("out_of")}
     branch_info = {x: db.branch_data(x, conn) for x in s["branches"]}
+    site = {}
+    if config.server_mode():
+        from . import backup_task
+        teachers = []
+        for name in faculty_site.teacher_names(conn):
+            rec = faculty_site.teacher_record(conn, name)
+            teachers.append({"name": name, "own_pin": bool(rec and rec["pin_hash"]),
+                             "added": rec["added_at"] if rec and rec["added_by_teacher"] else None,
+                             "locked": faculty_site.locked(conn, f"t:{name.lower()}")})
+        site = {"link": faculty_site.site_link(), "common_pin": faculty_site.common_pin(conn), "teachers": teachers,
+                "backup_dir": config.backup_dir(), "last_backup": backup_task.last_backup(),
+                "backup_problems": list(backup_task.problems)}
     return render_template("settings.html", title="Settings", warnings=warnings, old_data=old_data,
-                           data_dir=config.data_dir(), cut=cut, branch_info=branch_info)
+                           data_dir=config.data_dir(), cut=cut, branch_info=branch_info, site=site)
+
+
+@bp.route("/settings/faculty-site", methods=["POST"])
+def settings_site():
+    """Server only: common PIN, Reset PIN for a teacher, new coordinator password."""
+    if not config.server_mode():
+        abort(404)
+    from werkzeug.security import check_password_hash, generate_password_hash
+    conn = db.get_db()
+    what = request.form.get("what")
+    if what == "common_pin":
+        pin = (request.form.get("common_pin") or "").strip()
+        if not faculty_site.PIN_RE.match(pin):
+            flash("The common PIN must be 4 to 8 digits.", "error")
+        else:
+            db.set_setting("common_pin", pin, conn)
+            flash("Common PIN saved. Teachers use it the first time, then choose their own.", "ok")
+    elif what == "reset_pin":
+        name = request.form.get("name") or ""
+        conn.execute("UPDATE teachers SET pin_hash=NULL WHERE name=?", (name,))
+        conn.execute("DELETE FROM signin_locks WHERE who=?", (f"t:{name.lower()}",))
+        conn.commit()
+        flash(f"{name}'s PIN is reset: they sign in with the common PIN and choose a new one.", "ok")
+    elif what == "password":
+        old, new, again = (request.form.get(k) or "" for k in ("old", "new", "again"))
+        if not check_password_hash(faculty_site.coord_hash(conn), old):
+            flash("The current password is wrong. Nothing changed.", "error")
+        elif len(new) < 8:
+            flash("Use at least 8 characters for the new password.", "error")
+        elif new != again:
+            flash("The two new passwords are not the same.", "error")
+        else:
+            db.set_setting("coord_pw", generate_password_hash(new), conn)
+            flash("Coordinator password changed.", "ok")
+    return redirect(url_for("rise.settings_page") + "#faculty-site")
 
 
 @bp.route("/settings", methods=["POST"])
@@ -1238,12 +1363,16 @@ def restore():
         if not db.is_rise_backup(path):
             flash("That file is not a RISE backup. Nothing was changed.", "error")
             return redirect(url_for("rise.settings_page"))
+        keep = {k: v for k, v in S().items() if k in ("coord_pw", "common_pin")}
         src = sqlite3.connect(path)
         try:
             src.backup(db.get_db())
         finally:
             src.close()
         db.init_db()
+        for k, v in keep.items():  # a backup from a laptop must not remove the password on the lab PC
+            if not S().get(k):
+                db.set_setting(k, v)
     finally:
         os.unlink(path)
     flash("Backup restored. Everything is back as it was when the backup was made.", "ok")
@@ -1258,7 +1387,14 @@ def test_reset():
     if request.method == "GET":
         return render_template("confirm_reset.html", title="Reset test website")
     from . import demo
-    demo.empty_all(db.get_db())
+    conn = db.get_db()
+    keep = {k: v for k, v in S().items() if k in ("coord_pw", "common_pin")}
+    demo.empty_all(conn)
+    for t in ("notices", "teachers", "signin_locks"):  # the teachers' site starts fresh too
+        conn.execute(f"DELETE FROM {t}")
+    conn.commit()
+    for k, v in keep.items():  # the coordinator stays signed in with the same password and common PIN
+        db.set_setting(k, v, conn)
     pending = os.path.join(config.data_dir(), "pending")  # uploads waiting for Confirm and save
     if os.path.isdir(pending):
         for name in os.listdir(pending):

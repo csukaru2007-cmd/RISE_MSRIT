@@ -84,3 +84,16 @@ def test_site():
 
 def demo_mode():
     return os.environ.get("RISE_DEMO", "").lower() in ("1", "true", "yes")
+
+
+def server_mode():
+    """RISE on the lab PC for everyone (python run.py --server): sign-in, teachers' site, daily backup.
+
+    Off in RISE.exe on a laptop, which stays exactly as before: no password.
+    """
+    return os.environ.get("RISE_SERVER", "").lower() in ("1", "true", "yes")
+
+
+def backup_dir():
+    """Where the daily backup goes (server only). Best on another drive, a pen drive or a synced folder."""
+    return os.environ.get("RISE_BACKUP_DIR") or os.path.join(data_dir(), "backups")

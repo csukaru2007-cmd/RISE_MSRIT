@@ -1,0 +1,34 @@
+{% extends "fac_base.html" %}
+{% from "_week.html" import week with context %}
+{% block body %}
+<section class="card fac-card">
+  <form method="post" class="stack" data-week id="add-self-form" data-subjects>
+    <p class="muted">Use this only if your name is not in the list. The coordinator gets a notification. Teach more than one sem or subject? Press “+ Another sem or subject”. One week is used for all of them.</p>
+    <input type="hidden" name="grid" value="{{ form.grid }}" data-fac-grid>
+    <label class="field">Your name<input class="input" name="name" value="{{ form.name }}" required autocomplete="name"></label>
+    <div class="stack" style="gap:8px" data-subj-rows>
+      <b>What you teach</b>
+      {% for r in form.rows %}
+      <div class="subj-row">
+        <div class="actions" style="flex-wrap:nowrap">
+          <label class="field" style="flex:2">Branch<select class="select" name="branch" data-subj-branch>{% for b in branches %}<option {% if b == r.branch %}selected{% endif %}>{{ b }}</option>{% endfor %}</select></label>
+          <label class="field" style="flex:1">Sem<select class="select" name="sem" data-subj-sem>{% for x in sems %}<option value="{{ x }}" {% if x == r.sem %}selected{% endif %}>Sem {{ x }}</option>{% endfor %}</select></label>
+        </div>
+        <div class="actions" style="flex-wrap:nowrap;align-items:flex-end">
+          <label class="field" style="flex:1">Subject<input class="input" name="subject" value="{{ r.subject }}" list="subj-list-{{ loop.index }}" autocomplete="off" {% if loop.first %}required{% endif %}></label>
+          <button type="button" class="btn btn-second btn-small" data-subj-remove {% if loop.first %}hidden{% endif %}>Remove</button>
+        </div>
+        <datalist id="subj-list-{{ loop.index }}"></datalist>
+      </div>
+      {% endfor %}
+      <button type="button" class="btn btn-second btn-small" style="align-self:flex-start" data-subj-add>+ Another sem or subject</button>
+    </div>
+    <script type="application/json" id="subjects-json">{{ subjects|tojson }}</script>
+    <p class="muted">Your week: tap when you have a class (E), are free (F), or free for remedial (R).</p>
+    {{ week(form.grid) }}
+    <label class="field">Common PIN<input class="input pin-input" type="password" name="pin" inputmode="numeric" required></label>
+    <button class="btn btn-yellow press big-btn" type="submit">Add me and sign in</button>
+  </form>
+  <p class="muted"><a href="{{ url_for('fac.signin') }}">Back to sign in</a></p>
+</section>
+{% endblock %}

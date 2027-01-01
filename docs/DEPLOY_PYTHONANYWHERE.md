@@ -1,81 +1,93 @@
 # Online test copy on PythonAnywhere
 
-Result: **https://whitehat2007.pythonanywhere.com** — a copy of RISE that **starts empty, exactly like the
-final app**: no data filled in. A yellow bar at the top has a **Reset** button to empty it after testing. Share this link with your teacher and friends for testing.
-They download the templates on the Uploads page (or use the **fake** files in `sample_data/`) and upload them.
+Result: **https://whitehat2007.pythonanywhere.com**: the same RISE as on the lab PC, **starting empty**.
 
-> There is no login: anyone with the link sees what was uploaded. Never upload real student marks here.
-> The real app runs only on the coordinator's laptop.
-> You never need to give anyone your PythonAnywhere password.
+* The **coordinator** signs in with the coordinator password and gets the whole of RISE.
+* **Teachers** open the same link, pick their name, use the common PIN once, then their own PIN.
+* A yellow bar at the top has **Reset (empty everything)**. Only the signed-in coordinator can use it; the
+  password and common PIN stay.
+* A backup is saved the first time the site is opened each day (the last 30 are kept).
 
-Takes about 10 minutes. Everything is done in the browser after logging in to
-[pythonanywhere.com](https://www.pythonanywhere.com) as **whitehat2007**.
+> You never need to give anyone your PythonAnywhere password, and never send the coordinator password to anyone.
 
-## 1. Get the code (Bash console)
+Everything is done in the browser after logging in to [pythonanywhere.com](https://www.pythonanywhere.com)
+as **whitehat2007**.
 
-**Consoles** tab → **Bash**. Paste these lines one by one:
+## A. You already have the older test copy (the usual case)
 
-```bash
-git clone https://github.com/csukaru2007-cmd/RISE_MSRIT.git
-cd RISE_MSRIT
-python3.12 -m venv ~/.virtualenvs/rise
-source ~/.virtualenvs/rise/bin/activate
-pip install -r requirements.txt
-```
+### A1. Get the new code (Bash console)
 
-## 2. Make the web app (Web tab)
-
-1. **Web** tab → **Add a new web app** → **Next**.
-2. Choose **Manual configuration** (not “Flask”) → **Python 3.12** → **Next**.
-3. On the page that opens:
-   - **Virtualenv:** type `/home/whitehat2007/.virtualenvs/rise` and press the tick.
-   - **Static files:** add URL `/static/` with directory `/home/whitehat2007/RISE_MSRIT/rise/static`.
-4. Click the **WSGI configuration file** link (`/var/www/whitehat2007_pythonanywhere_com_wsgi.py`).
-   **Delete everything** in it and paste the contents of [`deploy/pythonanywhere_wsgi.py`](../deploy/pythonanywhere_wsgi.py):
-
-```python
-import os
-import sys
-
-USERNAME = "whitehat2007"
-PROJECT = f"/home/{USERNAME}/RISE_MSRIT"
-
-os.environ["RISE_DATA_DIR"] = f"/home/{USERNAME}/rise_online_data"
-os.environ["RISE_TEST_SITE"] = "1"
-
-if PROJECT not in sys.path:
-    sys.path.insert(0, PROJECT)
-
-from rise import create_app
-
-application = create_app()
-```
-
-   Click **Save**.
-5. Back on the **Web** tab, press the big green **Reload** button.
-6. Open **https://whitehat2007.pythonanywhere.com**. It opens on an empty Home page with “Upload the Excel files” as the next step.
-
-## 3. Updating the website later
-
-After new code is pushed to GitHub, in a **Bash** console:
+**Consoles** tab → **Bash**. Paste these lines one by one.
 
 ```bash
-cd ~/RISE_MSRIT && git pull
+cd ~/RISE_MSRIT
+git checkout main
+git pull
 source ~/.virtualenvs/rise/bin/activate && pip install -r requirements.txt
 ```
 
-Then **Web** tab → **Reload**.
+### A2. Update the WSGI file (Web tab)
 
-**Already set up the older demo copy?** Open the WSGI file again (Web tab), delete everything and paste the new
-[`deploy/pythonanywhere_wsgi.py`](../deploy/pythonanywhere_wsgi.py) (it no longer has the `RISE_DEMO` line and uses
-a new data folder, `rise_online_data`), Save, then Reload. The site then starts empty. The old folder
-`~/rise_demo_data` can be deleted from the Files tab.
+Click the **WSGI configuration file** link, **delete everything** and paste the contents of
+[`deploy/pythonanywhere_wsgi.py`](../deploy/pythonanywhere_wsgi.py). The new line is:
 
-To empty the website again after testing: press **Reset (empty everything)** in the yellow bar at the top,
-then **Yes, empty everything**. (The bar only appears on this online copy, never in the laptop app.)
+```python
+os.environ["RISE_SERVER"] = "1"
+```
+
+**Save**.
+
+### A3. Choose the coordinator password (Bash console)
+
+For safety the password cannot be chosen on the website itself. In the Bash console:
+
+```bash
+cd ~/RISE_MSRIT && source ~/.virtualenvs/rise/bin/activate
+RISE_DATA_DIR=~/rise_online_data RISE_SERVER=1 python run.py --set-password
+```
+
+Type the password twice (nothing shows while you type). The same line resets it if it is ever forgotten.
+
+### A4. Reload and try
+
+1. **Web** tab → green **Reload** button.
+2. Open **https://whitehat2007.pythonanywhere.com** → **Coordinator sign in** → your password.
+3. Press **Reset (empty everything)** in the yellow bar so it starts empty.
+4. **Settings > Faculty site**: choose the **common PIN**. Send the teachers the link shown there and the PIN.
+5. Upload the files on **Uploads** as usual.
+
+## B. Setting it up for the first time
+
+1. **Bash** console:
+
+   ```bash
+   git clone https://github.com/csukaru2007-cmd/RISE_MSRIT.git
+   cd RISE_MSRIT
+   python3.12 -m venv ~/.virtualenvs/rise
+   source ~/.virtualenvs/rise/bin/activate
+   pip install -r requirements.txt
+   ```
+
+2. **Web** tab → **Add a new web app** → **Manual configuration** → **Python 3.12**.
+   * **Virtualenv:** `/home/whitehat2007/.virtualenvs/rise`
+   * **Static files:** URL `/static/`, directory `/home/whitehat2007/RISE_MSRIT/rise/static`
+   * **WSGI configuration file:** delete everything, paste [`deploy/pythonanywhere_wsgi.py`](../deploy/pythonanywhere_wsgi.py), Save.
+3. Do **A3** and **A4**.
+
+## Backups: so nothing is ever lost
+
+RISE does not run all day, so there is no fixed backup time. Instead:
+
+1. **Automatic:** the first time anyone opens RISE on a day, it saves `RISE_daily_<date>.rise` (the last 30 are
+   kept). Here they are in `~/rise_online_data/backups` (Files tab); on the lab PC in `C:\RISE\backups`.
+2. **Once a week, by hand:** Settings → **Download backup**, and keep the file on the coordinator's laptop or
+   Google Drive. Then even if the server is lost, nothing is lost.
+3. **Restore:** Settings → **Restore from backup** with any of these files. The password and common PIN stay.
+
+Moving from PythonAnywhere to the lab PC later: Download backup here, then Restore it on the lab PC.
 
 ## Good to know
 
 - Free PythonAnywhere apps must be renewed: the Web tab shows **“Run until 3 months from today”**. Press it once every 3 months.
-- Everyone who opens the link shares the same data, so one tester's uploads are seen by the others.
+- This site is on the internet, protected by the password and PINs. 5 wrong tries lock a name for 15 minutes.
 - If the page shows “Something went wrong”, open the **error log** link on the Web tab: the last lines say what failed.

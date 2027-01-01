@@ -1,0 +1,106 @@
+{% extends "fac_base.html" %}
+{% block heading %}{{ 'Today' if day == today else 'Mark' }} · {{ day.strftime('%a %d %b').replace(' 0', ' ') }}{% endblock %}
+{% block body %}
+{% if day != today %}<p><a href="{{ url_for('fac.t_today') }}">← Back to today</a></p>{% endif %}
+
+{% include "_class_picker.html" %}
+{% if late %}
+<section class="card fac-card late-card" aria-label="Not marked yet">
+  <div class="card-head"><h2>Not marked yet · {{ late|length }} class{{ 'es' if late|length != 1 }}</h2><span class="pill bad">Overdue</span></div>
+  {% for x in late %}
+  {% if loop.index == 6 %}<details class="more"><summary>Show {{ late|length - 5 }} more</summary><div class="stack" style="gap:10px">{% endif %}
+  <div class="late-item">
+    <div><b>{{ x.date.strftime('%a %d %b').replace(' 0', ' ') }} · {{ config.PERIODS[x.session.period][0] }} ({{ config.PERIODS[x.session.period][1] }})</b> · {{ x.session.group_label }} · Sem {{ x.session.sem }}</div>
+    <a class="btn btn-blue btn-small press" href="{{ url_for('fac.t_today', date=x.date.isoformat()) }}#class-{{ x.session.id }}">Mark now</a>
+  </div>
+  {% if loop.last and loop.index >= 6 %}</div></details>{% endif %}
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if not saved %}
+<div class="empty">The coordinator has not saved the remedial timetable yet.</div>
+{% elif day.weekday() == 6 %}
+<div class="empty">Sunday: no classes.</div>
+{% elif not classes %}
+<div class="empty">You have no remedial class {{ 'today' if day == today else 'on this day' }}.</div>
+{% endif %}
+
+{% for c in classes %}
+{% set r = c.day_row %}
+<section class="card fac-card" id="class-{{ c.id }}" aria-label="{{ c.subject }}">
+  <div class="actions" style="gap:14px;flex-wrap:nowrap">
+    <div class="period-badge"><b>{{ config.PERIODS[c.period][0] }}</b><span>{{ config.PERIODS[c.period][1] }}</span></div>
+    <div><h2>{{ c.group_label }}{% if c.combined %} <span class="tag-combined">Combined</span>{% endif %}</h2>
+      <div class="muted">Sem {{ c.sem }} · {{ c.room }} · Sections {{ c.sections|join(', ') }}</div></div>
+  </div>
+  {% if r and r.status == 'held' %}
+    <span class="pill ok" style="align-self:flex-start">Saved {{ (r.marked_at or '')[11:16] }}{% if r.marked_by and r.marked_by != me %} by {{ r.marked_by }}{% endif %}</span>
+    {% set np = c.present.values()|select|list|length %}
+    <p class="muted">{{ np }} present · {{ c.all_students|length - np }} absent. Marked something wrong? Ask the coordinator to change it.</p>
+    <button type="button" class="btn btn-second press" style="align-self:flex-end" data-open="dlg-ask-{{ c.id }}">Ask to change</button>
+    <dialog id="dlg-ask-{{ c.id }}" aria-labelledby="ask-{{ c.id }}">
+      <form method="post" action="{{ url_for('fac.t_ask') }}" class="stack">
+        <h2 id="ask-{{ c.id }}">Ask to change attendance</h2>
+        <p class="muted">{{ c.subject }} · {{ day.strftime('%a %d %b') }} · {{ config.PERIODS[c.period][0] }}. The coordinator changes it; you see the answer on this page.</p>
+        <input type="hidden" name="session_id" value="{{ c.id }}"><input type="hidden" name="date" value="{{ day.isoformat() }}">
+        <label class="field">Who should change?
+          <select class="select" name="student_id" required>
+            {% for st in c.student_rows %}{% set p = c.present.get(st.id) %}
+            <option value="{{ st.id }}">{{ st.name }} ({{ st.usn }}): {{ 'present → absent' if p else 'absent → present' }}</option>
+            {% endfor %}
+          </select></label>
+        <label class="field">Reason<input class="input" name="reason" maxlength="200" required placeholder="e.g. came late, after I saved"></label>
+        <div class="actions end">
+          <button type="button" class="btn btn-second" data-close>Cancel</button>
+          <button class="btn btn-yellow press" type="submit">Send request</button>
+        </div>
+      </form>
+    </dialog>
+  {% elif r %}
+    <span class="pill warn" style="align-self:flex-start">{{ 'Holiday' if r.status == 'holiday' else 'Class not held' }}</span>
+    <p class="muted">{% if r.note %}Reason: {{ r.note }}. {% endif %}This class does not count for anyone’s attendance.{% if r.marked_by and r.marked_by != me %} Marked by {{ r.marked_by }}.{% endif %}</p>
+  {% else %}
+  <span class="pill" style="align-self:flex-start">Not marked yet</span>
+  <form method="post" action="{{ url_for('fac.t_mark') }}" class="stack" style="gap:12px">
+    <input type="hidden" name="session_id" value="{{ c.id }}"><input type="hidden" name="date" value="{{ day.isoformat() }}">
+    <p class="muted">Everyone starts as present. Untick a student who did not come.</p>
+    <div class="att-list">
+      {% for st in c.student_rows %}
+      <label class="att-item">
+        <input class="check" type="checkbox" name="present" value="{{ st.id }}" checked>
+        <span class="who"><b>{{ st.name }}</b><span class="muted">{{ st.usn }} · {% if c.combined %}{{ st.branch }} {% endif %}Sec {{ st.section }}</span></span>
+      </label>
+      {% endfor %}
+    </div>
+    <span class="pill navy" style="align-self:flex-start" data-present-count>{{ c.student_rows|length }} of {{ c.student_rows|length }} present</span>
+    <div class="actions" style="justify-content:space-between">
+      <button type="button" class="btn btn-danger btn-small" data-open="dlg-nh-{{ c.id }}">Class not held</button>
+      <button class="btn btn-yellow press" type="submit">Save attendance</button>
+    </div>
+  </form>
+  <dialog id="dlg-nh-{{ c.id }}" aria-labelledby="nh-{{ c.id }}">
+    <form method="post" action="{{ url_for('fac.t_mark') }}" class="stack">
+      <h2 id="nh-{{ c.id }}">Class not held</h2>
+      <input type="hidden" name="session_id" value="{{ c.id }}"><input type="hidden" name="date" value="{{ day.isoformat() }}"><input type="hidden" name="status" value="not_held">
+      <label class="field">Why?<input class="input" name="reason" maxlength="200" required placeholder="e.g. college event, I was on leave"></label>
+      <div class="actions end">
+        <button type="button" class="btn btn-second" data-close>Cancel</button>
+        <button class="btn btn-danger press" type="submit">Save: not held</button>
+      </div>
+    </form>
+  </dialog>
+  {% endif %}
+</section>
+{% endfor %}
+
+{% if requests %}
+<section class="card fac-card" aria-label="My change requests">
+  <h2>My change requests</h2>
+  {% for q in requests %}
+  <div class="late-item"><span>{{ q.text }}</span>
+    <span class="pill {{ {'approved':'ok','rejected':'bad'}.get(q.status, '') }}">{{ {'approved':'Changed','rejected':'Not changed','new':'Waiting'}.get(q.status, q.status) }}</span></div>
+  {% endfor %}
+</section>
+{% endif %}
+{% endblock %}

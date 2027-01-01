@@ -1,0 +1,16 @@
+{% extends "fac_base.html" %}
+{% block body %}
+<section class="card">
+  {% if here %}
+  <p class="muted">RISE is running on this PC for everyone on the college network. First choose the <b>coordinator password</b>: it opens the whole of RISE (uploads, marks, timetable, settings). Teachers never get it: they sign in with a PIN.</p>
+  <form method="post" class="stack">
+    <label class="field">Coordinator password (at least 8 characters)<input class="input" type="password" name="password" autocomplete="new-password" required minlength="8"></label>
+    <label class="field">Type it again<input class="input" type="password" name="again" autocomplete="new-password" required minlength="8"></label>
+    <button class="btn btn-yellow press" type="submit">Save password and open RISE</button>
+  </form>
+  {% else %}
+  <p>RISE is not set up yet. For safety the coordinator password cannot be chosen from here. On the computer RISE runs on, either open <code>http://localhost:8080</code> there, or type this in a console in the RISE folder:</p>
+  <pre class="code">python run.py --set-password</pre>
+  {% endif %}
+</section>
+{% endblock %}
